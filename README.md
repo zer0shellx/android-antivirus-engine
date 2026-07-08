@@ -1,3 +1,5 @@
+![Android Antivirus Engine banner](docs/assets/readme-banner.png)
+
 # Android Antivirus Engine
 
 Android Antivirus Engine is a Kotlin + FastAPI prototype for an Android threat detection and
