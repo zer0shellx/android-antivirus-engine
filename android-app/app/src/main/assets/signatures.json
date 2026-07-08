@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "signatures": [
+    {
+      "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "name": "EICAR-Test-File",
+      "category": "test",
+      "severity": "info"
+    },
+    {
+      "sha256": "dummy-0000000000000000000000000000000000000000000000000000trojan",
+      "name": "Demo-Trojan-Generic",
+      "category": "trojan",
+      "severity": "high"
+    },
+    {
+      "sha256": "dummy-000000000000000000000000000000000000000000000000000pua-app",
+      "name": "Demo-PUA-Adware",
+      "category": "pua",
+      "severity": "low"
+    },
+    {
+      "sha256": "dummy-000000000000000000000000000000000000000000000000000spyware",
+      "name": "Demo-Spyware-Generic",
+      "category": "spyware",
+      "severity": "medium"
+    }
+  ]
+}

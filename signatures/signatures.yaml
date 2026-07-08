@@ -1,0 +1,35 @@
+# Signature source of truth for the prototype.
+#
+# These are TEST signatures only:
+#   - EICAR is the industry-standard antivirus test string (safe, not malware).
+#   - The "dummy-*" entries are made-up hashes used purely to show multiple
+#     categories/severities in the demo. They will never match a real file.
+#
+# Run `python generate.py` after editing this file to regenerate the JSON
+# consumed by the backend and bundled into the Android app's assets.
+#
+# Bump `version` any time you add/remove/change an entry below -- the app
+# uses it to decide whether a fresh GET /signatures pull is needed.
+
+version: 1
+
+signatures:
+  - sha256: "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
+    name: "EICAR-Test-File"
+    category: "test"
+    severity: "info"
+
+  - sha256: "dummy-0000000000000000000000000000000000000000000000000000trojan"
+    name: "Demo-Trojan-Generic"
+    category: "trojan"
+    severity: "high"
+
+  - sha256: "dummy-000000000000000000000000000000000000000000000000000pua-app"
+    name: "Demo-PUA-Adware"
+    category: "pua"
+    severity: "low"
+
+  - sha256: "dummy-000000000000000000000000000000000000000000000000000spyware"
+    name: "Demo-Spyware-Generic"
+    category: "spyware"
+    severity: "medium"

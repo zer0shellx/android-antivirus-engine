@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AVEngine Prototype — Detections</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f1117; color: #e6e6e6; }
+    h1 { font-size: 1.25rem; }
+    table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+    th, td { border: 1px solid #333; padding: 0.5rem 0.75rem; text-align: left; font-size: 0.9rem; }
+    th { background: #1a1d27; }
+    tr:nth-child(even) { background: #171a22; }
+    .sev-high, .sev-critical { color: #ff6b6b; font-weight: 600; }
+    .sev-medium { color: #ffb454; }
+    .sev-low { color: #7ee787; }
+    .sev-info { color: #8ab4f8; }
+    .empty { color: #888; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>AVEngine Prototype — Recent Detections</h1>
+  {% if detections %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Device</th>
+        <th>Signature</th>
+        <th>Category</th>
+        <th>Severity</th>
+        <th>Verdict</th>
+        <th>SHA-256</th>
+        <th>Reported at (UTC)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in detections %}
+      <tr>
+        <td>{{ d.id }}</td>
+        <td>{{ d.device_id }}</td>
+        <td>{{ d.name }}</td>
+        <td>{{ d.category }}</td>
+        <td class="sev-{{ d.severity }}">{{ d.severity }}</td>
+        <td>{{ d.verdict }}</td>
+        <td><code>{{ d.sha256 }}</code></td>
+        <td>{{ d.reported_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No detections reported yet. Run a scan from the Android app to populate this table.</p>
+  {% endif %}
+</body>
+</html>
