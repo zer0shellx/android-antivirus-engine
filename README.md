@@ -51,6 +51,7 @@ See [docs/clean-architecture.md](docs/clean-architecture.md) for the full archit
 
 Related docs:
 
+- [Understanding the Flow of the Project](docs/understanding-the-flow-of-the-project.md)
 - [Architecture & Threat Model](docs/architecture-and-threat-model.md)
 - [Demo Results](docs/demo-results.md)
 - [MVP Status](docs/mvp-status.md)
