@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+from typing import Protocol
+
+from app.domain.models import Detection, DetectionRecord, DeviceStatus, SignatureBundle
+
+
+class SignatureRepository(Protocol):
+    def initialize(self) -> None:
+        """Prepare storage and seed the current signature bundle."""
+
+    def get_bundle(self) -> SignatureBundle:
+        """Return the current signature bundle."""
+
+
+class DetectionRepository(Protocol):
+    def add(self, detection: Detection) -> int:
+        """Persist a detection and return its storage id."""
+
+    def recent(self, limit: int) -> list[DetectionRecord]:
+        """Return recent detection records, newest first."""
+
+    def device_statuses(self, limit: int) -> list[DeviceStatus]:
+        """Return per-device telemetry status rows."""

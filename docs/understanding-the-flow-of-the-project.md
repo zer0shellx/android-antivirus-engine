@@ -510,6 +510,10 @@ detection visible in dashboard
 - Telemetry pipeline.
 - Dashboard.
 - Architecture and threat model documentation.
+- APK Static Analysis.
+- Manifest Permission Analysis.
+- Component / Attack Surface Analysis.
+- Heuristic Risk Scoring.
 
 ### Not Fully Implemented Yet
 
@@ -518,13 +522,98 @@ detection visible in dashboard
 - PostgreSQL production backend.
 - Delta signature updates.
 - React/Vue admin dashboard.
-- APK static analysis.
-- Permission-based heuristic risk scoring.
 - TensorFlow Lite zero-day detection.
 - VPN/network protection.
 - Enterprise fleet management.
 
-## 12. Important Android Limitation
+### Planned Static Analysis Features
+
+- Static String Extraction from `classes.dex` and assets.
+- Static API Pattern Detection.
+- Rule-Based Multi-condition Heuristic Detection.
+- Package Event Monitoring.
+- DEX analysis.
+- YARA-like rules.
+- ML-based malware classification.
+
+## 12. Local APK Static Analysis Pipeline
+
+AVEngine now supports local APK static analysis as a separate feature from hash-based threat
+scanning.
+
+Important behavior:
+
+- APKs are analyzed locally on the Android device.
+- APK files are not installed.
+- APK files are not executed.
+- APK contents are not uploaded.
+- APK analysis does not create `ScanMatch`.
+- APK analysis does not trigger quarantine.
+- APK analysis does not send backend telemetry.
+
+The app reads APK metadata and permissions using Android `PackageManager` after copying the APK
+content URI to a temporary cache file.
+
+The APK analysis feature includes:
+
+- APK Static Analysis.
+- Manifest Permission Analysis.
+- Component / Attack Surface Analysis.
+- Heuristic Risk Scoring.
+- Verdict Classification.
+- Scan Report Generation.
+
+### APK Analysis Flow
+
+```text
+User selects folder
+-> taps Analyze APKs
+-> scanner finds .apk files
+-> analyzer copies each APK to cache
+-> PackageManager parses AndroidManifest metadata
+-> permissions are scored
+-> exported components are listed
+-> local report is shown in the app
+-> temp APK copy is deleted
+```
+
+### Risk Scoring
+
+Permission-based heuristic scoring can only produce:
+
+- `CLEAN`
+- `SUSPICIOUS`
+- `HIGH_RISK`
+
+It must never produce:
+
+- `MALICIOUS`
+
+`MALICIOUS` is reserved only for known MD5/SHA-256 hash or signature matches.
+
+Current scoring rules:
+
+| Signal | Score | Reason |
+|---|---:|---|
+| `READ_SMS` or `SEND_SMS` | 25 | Uses SMS permissions |
+| `RECEIVE_BOOT_COMPLETED` | 25 | Starts on boot |
+| `SYSTEM_ALERT_WINDOW` | 20 | Uses overlay permission |
+| `REQUEST_INSTALL_PACKAGES` | 20 | Can install other apps |
+| `BIND_ACCESSIBILITY_SERVICE` | 35 | Uses accessibility service |
+| `READ_CONTACTS` | 15 | Reads contacts |
+| `READ_CALL_LOG` | 20 | Reads call logs |
+
+Score is capped at `100`.
+
+Verdict mapping:
+
+```text
+0-39   = CLEAN
+40-79  = SUSPICIOUS
+80-100 = HIGH_RISK
+```
+
+## 13. Important Android Limitation
 
 The PDF asks for real-time monitoring of locations such as:
 
@@ -551,7 +640,7 @@ For this repo, the honest MVP path is:
 3. Add scheduled/background scans later.
 4. Document that true real-time interception requires privileged deployment.
 
-## 13. How New Team Members Should Work
+## 14. How New Team Members Should Work
 
 ### If You Work on Android
 
@@ -568,7 +657,10 @@ Understand these first:
 3. `domain/usecase/HandleThreatUseCase.kt`
 4. `platform/AndroidFileScanner.kt`
 5. `platform/AndroidQuarantineRepository.kt`
-6. `data/repository/BackendTelemetryReporter.kt`
+6. `domain/usecase/AnalyzeApkUseCase.kt`
+7. `domain/usecase/PermissionRiskScorer.kt`
+8. `platform/AndroidApkAnalyzer.kt`
+9. `data/repository/BackendTelemetryReporter.kt`
 
 ### If You Work on Backend
 
@@ -605,18 +697,18 @@ Workflow:
 4. Verify both JSON outputs changed.
 5. Test Android sync.
 
-## 14. Recommended Next Features
+## 15. Recommended Next Features
 
-The best next feature is:
+The next feature track after local APK metadata and permission scoring is:
 
 ```text
-APK Static Analysis + Permission Risk Scoring
+Deeper APK Static Analysis + Rule-Based Risk Detection
 ```
 
 Why:
 
-Current detection is hash-based. Risk scoring makes the project look more like an antivirus engine
-instead of only a hash matcher.
+Hash matching detects known malicious files. APK static analysis adds local inspection of unknown
+APK files without installing, executing, or uploading them.
 
 Example suspicious signals:
 
@@ -640,7 +732,10 @@ Example output:
 }
 ```
 
-## 15. One-Sentence Project Summary
+Next improvements should be static string extraction, API pattern detection, and multi-condition
+heuristic rules.
+
+## 16. One-Sentence Project Summary
 
 Android Antivirus Engine is a clean-architecture Android and FastAPI prototype that scans selected
 Android folders, matches files against MD5/SHA-256 threat signatures, quarantines detections,

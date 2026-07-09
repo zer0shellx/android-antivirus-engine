@@ -3,5 +3,6 @@
     <string name="app_name">AVEngine Prototype</string>
     <string name="pick_folder">Choose folder to scan</string>
     <string name="scan_now">Scan for threats</string>
+    <string name="analyze_apks">Analyze APKs</string>
     <string name="sync_signatures">Sync signatures from cloud</string>
 </resources>

@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import hmac
+import os
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from app.application.services import SignatureService, TelemetryService
+from app.domain.models import Detection
+from app.infrastructure.sqlite_repositories import SQLiteStore
+from app.presentation.schemas import DetectionIn, TelemetryAck
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def create_app() -> FastAPI:
+    store = SQLiteStore(
+        db_path=BASE_DIR / "avengine.db",
+        signatures_json=BASE_DIR / "signatures.json",
+    )
+    signature_service = SignatureService(store)
+    telemetry_service = TelemetryService(store)
+
+    api = FastAPI(title="AVEngine Prototype Backend")
+
+    @api.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @api.on_event("startup")
+    def on_startup() -> None:
+        store.initialize()
+
+    @api.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @api.get("/signatures")
+    def get_signatures() -> dict:
+        return _asdict(signature_service.current_bundle())
+
+    @api.post("/telemetry", status_code=status.HTTP_201_CREATED)
+    def post_telemetry(
+        detection: DetectionIn,
+        _: None = Depends(_require_api_key),
+    ) -> TelemetryAck:
+        detection_id = telemetry_service.record_detection(
+            Detection(
+                **detection.model_dump(),
+                reported_at=datetime.now(timezone.utc),
+            )
+        )
+        return TelemetryAck(id=detection_id, status="recorded")
+
+    @api.get("/telemetry")
+    def get_telemetry(limit: int = 100) -> list[dict]:
+        try:
+            detections = telemetry_service.recent_detections(limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return [_asdict(detection) for detection in detections]
+
+    @api.get("/devices")
+    def get_devices(limit: int = 100) -> list[dict]:
+        try:
+            devices = telemetry_service.device_statuses(limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return [_asdict(device) for device in devices]
+
+    @api.get("/dashboard", response_class=HTMLResponse)
+    def dashboard(request: Request):
+        detections = telemetry_service.recent_detections(limit=200)
+        devices = telemetry_service.device_statuses(limit=100)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "dashboard.html",
+            {
+                "detections": [_asdict(d) for d in detections],
+                "devices": [_asdict(d) for d in devices],
+            },
+        )
+
+    return api
+
+
+def _require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    expected = os.getenv("AVENGINE_API_KEY")
+    if not expected:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="invalid API key")
+
+
+def _asdict(value) -> dict:
+    data = asdict(value)
+    if isinstance(data.get("reported_at"), datetime):
+        data["reported_at"] = data["reported_at"].isoformat()
+    if isinstance(data.get("last_seen_at"), datetime):
+        data["last_seen_at"] = data["last_seen_at"].isoformat()
+    return data

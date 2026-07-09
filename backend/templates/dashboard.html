@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>AVEngine Prototype — Detections</title>
+  <title>AVEngine MVP - Detections</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f1117; color: #e6e6e6; }
     h1 { font-size: 1.25rem; }
@@ -10,6 +10,7 @@
     th, td { border: 1px solid #333; padding: 0.5rem 0.75rem; text-align: left; font-size: 0.9rem; }
     th { background: #1a1d27; }
     tr:nth-child(even) { background: #171a22; }
+    code { word-break: break-all; }
     .sev-high, .sev-critical { color: #ff6b6b; font-weight: 600; }
     .sev-medium { color: #ffb454; }
     .sev-low { color: #7ee787; }
@@ -18,7 +19,34 @@
   </style>
 </head>
 <body>
-  <h1>AVEngine Prototype — Recent Detections</h1>
+  <h1>AVEngine MVP - Recent Detections</h1>
+  {% if devices %}
+  <h2>Device Status</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Device</th>
+        <th>Detections</th>
+        <th>Last verdict</th>
+        <th>Last threat</th>
+        <th>Last seen (UTC)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for device in devices %}
+      <tr>
+        <td>{{ device.device_id }}</td>
+        <td>{{ device.detections }}</td>
+        <td>{{ device.last_verdict }}</td>
+        <td>{{ device.last_threat }}</td>
+        <td>{{ device.last_seen_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h2>Detection Log</h2>
   {% if detections %}
   <table>
     <thead>
@@ -26,9 +54,12 @@
         <th>#</th>
         <th>Device</th>
         <th>Signature</th>
+        <th>File</th>
         <th>Category</th>
         <th>Severity</th>
         <th>Verdict</th>
+        <th>Matched</th>
+        <th>MD5</th>
         <th>SHA-256</th>
         <th>Reported at (UTC)</th>
       </tr>
@@ -39,9 +70,12 @@
         <td>{{ d.id }}</td>
         <td>{{ d.device_id }}</td>
         <td>{{ d.name }}</td>
+        <td>{{ d.file_name or "-" }}</td>
         <td>{{ d.category }}</td>
         <td class="sev-{{ d.severity }}">{{ d.severity }}</td>
         <td>{{ d.verdict }}</td>
+        <td>{{ d.matched_hash_type }}</td>
+        <td><code>{{ d.md5 or "-" }}</code></td>
         <td><code>{{ d.sha256 }}</code></td>
         <td>{{ d.reported_at }}</td>
       </tr>
