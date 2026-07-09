@@ -49,6 +49,12 @@ presentation/API -> application services -> domain <- infrastructure
 
 See [docs/clean-architecture.md](docs/clean-architecture.md) for the full architecture notes.
 
+Related docs:
+
+- [Architecture & Threat Model](docs/architecture-and-threat-model.md)
+- [Demo Results](docs/demo-results.md)
+- [MVP Status](docs/mvp-status.md)
+
 ## Backend Setup
 
 From the repository root:
