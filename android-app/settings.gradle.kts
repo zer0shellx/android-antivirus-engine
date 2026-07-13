@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AVEngine"
+rootProject.name = "Sentinel Antivirus"
 include(":app")
