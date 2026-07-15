@@ -155,7 +155,18 @@ fun apkScreen(ui: Ui, nav: Nav): View = with(ui) {
     )
     root.add(sig, MP, WC, top = dp(14))
 
-    root.add(pickBtn, MP, dp(46), top = dp(16))
+    // ---- quarantine action (matched files only) ----
+    if (match != null) {
+        val qBtn = row().apply {
+            gravity = Gravity.CENTER
+            background = rounded(RiskEngine.severityColor(match.severity), 14)
+            onTap { nav.quarantineScannedFile() }
+        }
+        qBtn.addView(text("Quarantine this file", 15, sg(600), 0xFF07121A.toInt()))
+        root.add(qBtn, MP, dp(46), top = dp(16))
+    }
+
+    root.add(pickBtn, MP, dp(46), top = dp(12))
 
     scroll(root)
 }

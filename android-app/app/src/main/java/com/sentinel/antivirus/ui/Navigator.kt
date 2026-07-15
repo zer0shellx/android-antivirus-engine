@@ -12,6 +12,8 @@ sealed class Screen {
     data object Apk : Screen()
     data object Storage : Screen()
     data object Protection : Screen()
+    data object Quarantine : Screen()
+    data object Settings : Screen()
 
     /** Passcode lock. mode = "setup" (create) or "disable" (gate turning protection off). */
     data class Lock(val mode: String) : Screen()
@@ -54,6 +56,26 @@ interface Nav {
     /** Open the system file picker, hash the chosen file against the signature DB, and show the result. */
     fun pickApkForScan()
 
+    /** Pick a folder (SAF) and scan every APK/archive inside it against the signature DB. */
+    fun pickFolderToScan()
+
     /** Pull the latest signature bundle from the backend (GET /signatures). */
     fun syncSignatures()
+
+    // ---- remediation ----
+
+    /** Launch the system uninstaller for an installed package. */
+    fun uninstallApp(pkg: String)
+
+    /** Mark a detected app as ignored (won't be flagged again). */
+    fun ignoreApp(appId: String)
+
+    /** Encrypt-and-store the currently scanned APK file into the quarantine vault. */
+    fun quarantineScannedFile()
+
+    /** Remove an item permanently from the quarantine vault. */
+    fun deleteQuarantined(id: String)
+
+    /** Show a short transient message. */
+    fun toast(message: String)
 }

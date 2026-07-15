@@ -28,7 +28,10 @@ object DeviceScanner {
                 if (match != null) {
                     matches++
                     // Fire-and-forget telemetry; scans keep working offline.
-                    Backend.reportDetection(hashes.sha256, hashes.md5, app.pkg, match)
+                    // Ignored apps are still hashed but not reported.
+                    if (!com.sentinel.antivirus.core.Prefs.isIgnored(app.id)) {
+                        Backend.reportDetection(hashes.sha256, hashes.md5, app.pkg, match)
+                    }
                 }
             } catch (_: Exception) {
                 errors++

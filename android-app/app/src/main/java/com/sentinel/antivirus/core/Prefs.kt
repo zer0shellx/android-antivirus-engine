@@ -17,6 +17,8 @@ object Prefs {
     private const val K_DEVICE_ID = "device_id"
     private const val K_BACKEND_URL = "backend_url"
     private const val K_LAST_SYNC = "last_signature_sync"
+    private const val K_THRESHOLD = "risk_threshold"
+    private const val K_IGNORED = "ignored_apps"
     private const val SALT = "sentinel::v1"
 
     /** Emulator loopback to a dev backend on the host machine. */
@@ -66,4 +68,22 @@ object Prefs {
     var lastSignatureSync: Long
         get() = sp.getLong(K_LAST_SYNC, 0L)
         set(v) = sp.edit().putLong(K_LAST_SYNC, v).apply()
+
+    // ---- remediation ----
+
+    /** Risk score at/above which an app is treated as high-risk. */
+    var riskThreshold: Int
+        get() = sp.getInt(K_THRESHOLD, 70)
+        set(v) = sp.edit().putInt(K_THRESHOLD, v.coerceIn(30, 95)).apply()
+
+    private fun ignoredSet(): MutableSet<String> =
+        sp.getStringSet(K_IGNORED, emptySet())!!.toMutableSet()
+
+    fun isIgnored(appId: String): Boolean = ignoredSet().contains(appId)
+
+    fun setIgnored(appId: String, ignored: Boolean) {
+        val set = ignoredSet()
+        if (ignored) set.add(appId) else set.remove(appId)
+        sp.edit().putStringSet(K_IGNORED, set).apply()
+    }
 }

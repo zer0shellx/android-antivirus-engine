@@ -58,6 +58,23 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     hero.add(heroRight, 0, WC, weight = 1f, left = dp(20))
     root.addView(hero, heroLp)
 
+    // ---- remediation actions (flagged apps only) ----
+    val flagged = app.sig != null || app.score >= RiskEngine.threshold
+    if (flagged) {
+        val ignored = com.sentinel.antivirus.core.Prefs.isIgnored(app.id)
+        val actions = row()
+        val actionsLp = LinearLayout.LayoutParams(MP, WC).apply { setMargins(dp(18), dp(12), dp(18), 0) }
+        if (ignored) {
+            actions.add(actionButton(ui, "Ignored — tap to restore", CARD_ALT, MUTED, BORDER) { nav.ignoreApp(app.id) }, 0, WC, weight = 1f)
+        } else {
+            if (!app.system) {
+                actions.add(actionButton(ui, "Uninstall", RD, 0xFF2A0808.toInt(), RD) { nav.uninstallApp(app.pkg) }, 0, WC, weight = 1f, right = dp(6))
+            }
+            actions.add(actionButton(ui, "Ignore", CARD, MUTED, BORDER) { nav.ignoreApp(app.id) }, 0, WC, weight = 1f, left = if (!app.system) dp(6) else 0)
+        }
+        root.addView(actions, actionsLp)
+    }
+
     // ---- tabs ----
     val tabDefs = listOf(
         "overview" to "Overview", "perms" to "Permissions", "services" to "Services",
@@ -166,6 +183,19 @@ private fun detailServices(ui: Ui, app: AppInfo, content: LinearLayout) = with(u
         content.add(card, MP, WC, top = if (i == 0) 0 else dp(10))
     }
 }
+
+/** A pill button used for remediation actions. */
+private fun actionButton(ui: Ui, label: String, bg: Int, textColor: Int, border: Int, tap: () -> Unit): LinearLayout =
+    with(ui) {
+        val b = row().apply {
+            gravity = Gravity.CENTER
+            background = rounded(bg, 12, border, 1)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            onTap(tap)
+        }
+        b.addView(text(label, 14, sg(600), textColor))
+        b
+    }
 
 /** "label + value" where the label is muted and the value coloured. */
 private fun Ui.labeled(label: String, value: String, valueColor: Int): View {

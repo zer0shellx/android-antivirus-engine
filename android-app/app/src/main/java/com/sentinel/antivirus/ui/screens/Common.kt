@@ -83,5 +83,7 @@ fun buildScreen(ui: Ui, nav: Nav, screen: Screen): View = when (screen) {
     is Screen.Apk -> apkScreen(ui, nav)
     is Screen.Storage -> storageScreen(ui, nav)
     is Screen.Protection -> protectionScreen(ui, nav)
+    is Screen.Quarantine -> quarantineScreen(ui, nav)
+    is Screen.Settings -> settingsScreen(ui, nav)
     is Screen.Lock -> lockScreen(ui, nav, screen.mode)
 }

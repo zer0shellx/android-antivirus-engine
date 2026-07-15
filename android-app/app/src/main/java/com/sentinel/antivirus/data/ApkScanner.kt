@@ -20,7 +20,9 @@ data class ApkScanResult(
     val md5: String,
     val sha256: String,
     val match: SigMatch?,
-    val meta: ApkMeta?
+    val meta: ApkMeta?,
+    /** Source content URI, retained so a matched file can be quarantined. */
+    val uri: Uri
 )
 
 /** Holds the most recent APK scan so the screen can render it after navigation. */
@@ -76,7 +78,8 @@ object ApkScanner {
                 md5 = hashes.md5,
                 sha256 = hashes.sha256,
                 match = SignatureDb.match(hashes.md5, hashes.sha256),
-                meta = meta
+                meta = meta,
+                uri = uri
             )
         } finally {
             tmp.delete()

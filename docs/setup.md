@@ -1,63 +1,77 @@
-# Setup — Prototype
+# Setup
 
-## 1. Regenerate signatures (only needed after editing `signatures/signatures.yaml`)
+## 1. Regenerate signatures (only after editing `signatures/signatures.yaml`)
 
 ```
 cd signatures
-python -m venv .venv          # first time only
-.venv/Scripts/activate         # Windows; use `source .venv/bin/activate` on macOS/Linux
+python -m venv .venv           # first time only
+.venv/Scripts/activate          # Windows; `source .venv/bin/activate` on macOS/Linux
 pip install pyyaml
 python generate.py
 ```
 
 This writes `backend/signatures.json` and `android-app/app/src/main/assets/signatures.json`.
-Both are already generated and checked in, so this step is optional unless you change signatures.
+Both are checked in, so this step is optional unless you change signatures.
+
+To grow the database with real malware hashes from MalwareBazaar:
+
+```
+pip install requests pyyaml
+python import_bazaar.py --limit 2000     # merges into signatures.yaml, bumps version
+python generate.py                        # regenerate both JSON bundles
+```
 
 ## 2. Run the backend
 
 ```
 cd backend
 python -m venv .venv
-.venv/Scripts/activate          # Windows; use `source .venv/bin/activate` on macOS/Linux
+.venv/Scripts/activate           # Windows; `source .venv/bin/activate` on macOS/Linux
 pip install -r requirements.txt
-uvicorn main:app --reload --port 8123
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Verify it's up:
-- `http://127.0.0.1:8123/signatures` — should return the seeded signature bundle
-- `http://127.0.0.1:8123/dashboard` — should render an empty detections table
+Verify:
+- `http://127.0.0.1:8000/signatures` — returns the signature bundle
+- `http://127.0.0.1:8000/dashboard` — renders the (initially empty) detections table
 
-## 3. Run the Android app
+`--host 0.0.0.0` lets a physical phone on the same network reach it.
 
-The app is a standard Gradle/Android Studio project with no wrapper jar checked in yet (binary
-files aren't practical to hand-author). To open it:
+## 3. Build & run the Android app
 
-1. Open the `android-app/` folder in Android Studio ("Open" → select the folder).
-2. Android Studio will offer to configure Gradle — accept, or if it doesn't prompt, run
-   `gradle wrapper --gradle-version 8.7` once from a terminal with Gradle installed to generate
-   `gradlew` / `gradlew.bat`.
-3. Let Gradle sync (downloads AGP, Kotlin, and the AndroidX/Retrofit dependencies listed in
-   `app/build.gradle.kts`).
-4. Run on an emulator (API 26+) or a physical device.
+A Gradle wrapper is checked in. From `android-app/`:
 
-> **Note:** this environment has no Android SDK/emulator installed, so the app scaffold has been
-> written carefully but **not compiled or run** here. Please build it in Android Studio and flag
-> any compile errors — happy to fix them once you have output.
+```
+# Set JAVA_HOME to a JDK 17+ install, then:
+./gradlew assembleDebug          # or gradlew.bat on Windows
+./gradlew testDebugUnitTest      # run the engine unit tests
+```
 
-## 4. Trigger a detection end-to-end
+Install the APK (`app/build/outputs/apk/debug/app-debug.apk`) on a device/emulator
+(API 24+), or open `android-app/` in Android Studio and Run.
 
-1. On the emulator, use the Files app (or `adb push`) to place a file containing the EICAR test
-   string into a folder, e.g. `Download/eicar.txt`:
+## 4. Point the app at your backend
+
+- **Emulator:** the default `http://10.0.2.2:8000` already maps to your host's localhost.
+- **Physical device:** open the app → **Settings** (shield icon, top-right of the
+  dashboard) → set **Backend URL** to `http://<your-PC-LAN-IP>:8000` → Save.
+
+Tap the **Signature database** card on the dashboard to sync definitions from the
+backend (`GET /signatures`). The badge flips from BUNDLED to SYNCED.
+
+## 5. Trigger a detection end-to-end
+
+1. Create a file containing exactly the EICAR test string (no trailing newline —
+   it changes the hash):
    ```
    X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*
    ```
-   (No trailing newline — that changes the hash.)
-2. Open the AVEngine app → **Choose folder to scan** → pick the `Download` folder.
-3. Tap **Scan for threats**. You should see a "THREAT: EICAR-Test-File ... quarantined=true" log
-   line and a notification.
-4. Reload `http://127.0.0.1:8123/dashboard` on your host machine — the detection should appear.
+   Push it to the device, e.g. `adb push eicar.txt /sdcard/Download/eicar.txt`.
+2. In the app: **Scan → APK scanner → Choose a file to scan → pick eicar.txt**.
+   It hashes to the EICAR SHA-256 and shows **EICAR-Test-File (test / info)**.
+3. Tap **Quarantine this file** to encrypt it into the vault (Settings → Quarantine).
+4. Reload `http://<backend>/dashboard` — the detection appears with your device ID.
 
-The app talks to the backend at `http://10.0.2.2:8123/` — that's the special alias the Android
-emulator uses to reach `localhost` on the host machine. Running on a physical device instead?
-Change `BASE_URL` in `android-app/app/src/main/java/com/avengine/antivirus/network/ApiClient.kt`
-to your machine's LAN IP.
+The **Storage scanner** (Scan → Storage scanner) does the same across an entire
+picked folder; the **full-device scan** (Scan → Start scan) hashes every installed
+app; **real-time protection** (Protection tab) hashes each newly installed app.

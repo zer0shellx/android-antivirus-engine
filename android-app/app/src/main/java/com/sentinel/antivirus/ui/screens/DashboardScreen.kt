@@ -33,14 +33,13 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
         (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2)
     })
     header.add(titleCol, weight = 1f)
-    val alertBox = LinearLayout(ctx).apply {
+    val settingsBtn = LinearLayout(ctx).apply {
         gravity = Gravity.CENTER
         background = rounded(CARD, 12, BORDER, 1)
+        onTap { nav.go(Screen.Settings) }
     }
-    alertBox.addView(View(ctx).apply {
-        background = circle(RD)
-    }, LinearLayout.LayoutParams(dp(9), dp(9)))
-    header.add(alertBox, dp(40), dp(40))
+    settingsBtn.addView(icon(R.drawable.ic_nav_shield, 18, MUTED))
+    header.add(settingsBtn, dp(40), dp(40))
     root.add(header, MP, WC, top = dp(6), bottom = dp(18))
 
     // ---- hero ----

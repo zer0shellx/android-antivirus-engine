@@ -27,7 +27,12 @@ import com.sentinel.antivirus.data.ApkScanState
 import com.sentinel.antivirus.data.ApkScanner
 import com.sentinel.antivirus.data.AppCatalog
 import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.ProtectionLog
+import com.sentinel.antivirus.data.Quarantine
+import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SignatureDb
+import com.sentinel.antivirus.data.StorageScanState
+import com.sentinel.antivirus.data.StorageScanner
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
 import com.sentinel.antivirus.ui.Nav
@@ -51,13 +56,21 @@ class MainActivity : AppCompatActivity(), Nav {
             if (uri != null) scanPickedFile(uri)
         }
 
+    private val folderPickLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) scanFolder(uri)
+        }
+
     private data class NavTab(val root: View, val icon: ImageView, val label: TextView)
     private val tabs = mutableListOf<NavTab>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Quarantine.init(this)
+        ProtectionLog.init(this)
         SignatureDb.load(this)
+        RiskEngine.threshold = Prefs.riskThreshold
         AppCatalog.load(this)
         ui = Ui(this)
 
@@ -188,6 +201,83 @@ class MainActivity : AppCompatActivity(), Nav {
                 }
                 ApkScanState.result = result
                 if (stack.lastOrNull() is Screen.Apk) render() else go(Screen.Apk)
+            }
+        }.start()
+    }
+
+    // ---- remediation -------------------------------------------------------
+    override fun uninstallApp(pkg: String) {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not open uninstaller", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun ignoreApp(appId: String) {
+        val nowIgnored = !Prefs.isIgnored(appId)
+        Prefs.setIgnored(appId, nowIgnored)
+        Toast.makeText(this, if (nowIgnored) "App ignored" else "App restored", Toast.LENGTH_SHORT).show()
+        render()
+    }
+
+    override fun quarantineScannedFile() {
+        val result = ApkScanState.result ?: return
+        val match = result.match ?: return
+        Toast.makeText(this, "Quarantining…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val record = Quarantine.quarantine(result.uri, result, match, System.currentTimeMillis())
+            if (record != null) {
+                Backend.reportDetection(result.sha256, result.md5, result.fileName, match, verdict = "quarantined")
+            }
+            runOnUiThread {
+                if (record != null) {
+                    Toast.makeText(this, "Encrypted and moved to quarantine", Toast.LENGTH_SHORT).show()
+                    go(Screen.Quarantine)
+                } else {
+                    Toast.makeText(this, "Quarantine failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    override fun deleteQuarantined(id: String) {
+        Quarantine.delete(id)
+        Toast.makeText(this, "Removed from quarantine", Toast.LENGTH_SHORT).show()
+        render()
+    }
+
+    override fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun pickFolderToScan() {
+        try {
+            folderPickLauncher.launch(null)
+        } catch (_: Exception) {
+            Toast.makeText(this, "No folder picker available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun scanFolder(uri: android.net.Uri) {
+        Toast.makeText(this, "Scanning folder…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = try {
+                StorageScanner.scan(this, uri) { _, _ -> }
+            } catch (_: Exception) {
+                null
+            }
+            result?.files?.forEach { f ->
+                val sha = f.sha256
+                val match = f.match
+                if (sha != null && match != null) {
+                    Backend.reportDetection(sha, null, f.name, match, verdict = "flagged")
+                }
+            }
+            runOnUiThread {
+                StorageScanState.result = result
+                if (stack.lastOrNull() is Screen.Storage) render() else go(Screen.Storage)
             }
         }.start()
     }

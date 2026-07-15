@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.ProtectionLog
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -67,8 +68,8 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
         c.addView(text(label, 11, roboto(400), MUTED), LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
         return c
     }
-    statsRow.add(statCard(if (on) "146" else "—", CY, "Installs vetted"), 0, WC, weight = 1f, right = dp(5))
-    statsRow.add(statCard(if (on) "3" else "—", RD, "Blocked"), 0, WC, weight = 1f, left = dp(5))
+    statsRow.add(statCard(ProtectionLog.vetted.toString(), CY, "Installs vetted"), 0, WC, weight = 1f, right = dp(5))
+    statsRow.add(statCard(ProtectionLog.blocked.toString(), RD, "Blocked"), 0, WC, weight = 1f, left = dp(5))
     root.add(statsRow, MP, WC, top = dp(14))
 
     // ---- controls ----
@@ -116,14 +117,19 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     // ---- live monitor ----
     root.add(sectionLabel("Live monitor"), MP, WC, top = dp(22), bottom = dp(10))
 
-    val feed = if (on) listOf(
-        FeedItem("Blocked install: Calculator Pro", "Accessibility + camera capture in a background service", RD, true, "2m"),
-        FeedItem("Analyzed: WhatsApp update", "Hash matched Play Store · clean", GR, false, "1h"),
-        FeedItem("Flagged: TV Remote Control", "Banking-trojan behavior pattern", RD, true, "1d"),
-        FeedItem("Analyzed: Spotify update", "Signature database · no match · clean", GR, false, "2d")
-    ) else listOf(
-        FeedItem("Monitoring paused", "Turn protection on to resume real-time analysis", FAINT, false, "now")
-    )
+    val realEvents = ProtectionLog.events()
+    val feed = when {
+        !on -> listOf(FeedItem("Monitoring paused", "Turn protection on to resume real-time analysis", FAINT, false, "now"))
+        realEvents.isEmpty() -> listOf(FeedItem("Monitoring active", "Install an app to see it hashed and checked here", GR, false, "now"))
+        else -> realEvents.map { e ->
+            FeedItem(
+                e.title, e.detail, if (e.danger) RD else GR, e.danger,
+                android.text.format.DateUtils.getRelativeTimeSpanString(
+                    e.at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
+                ).toString()
+            )
+        }
+    }
 
     val feedCol = col()
     feed.forEachIndexed { i, f ->
