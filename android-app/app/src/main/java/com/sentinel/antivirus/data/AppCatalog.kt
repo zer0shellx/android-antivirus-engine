@@ -25,6 +25,14 @@ object AppCatalog {
     var loadedFromDevice = false
         private set
 
+    /**
+     * True when enumeration was attempted and failed, leaving the sample list
+     * on screen. Screens must say so rather than present demo apps as if they
+     * were really installed.
+     */
+    var enumerationFailed = false
+        private set
+
     private val DATE_FMT = SimpleDateFormat("d MMM yyyy", Locale.US)
 
     private val ICON_COLORS = longArrayOf(
@@ -78,10 +86,26 @@ object AppCatalog {
             if (loaded.isNotEmpty()) {
                 apps = loaded
                 loadedFromDevice = true
+                enumerationFailed = false
+                return
             }
+            fallBackToSamples()
         } catch (_: Exception) {
-            // Keep the sample data; the UI stays functional either way.
+            fallBackToSamples()
         }
+    }
+
+    /**
+     * Enumeration failed, so the UI stays functional on sample data — but with
+     * every [SigMatch] stripped. The samples carry demo matches for previews,
+     * and showing those on a real device would claim a threat in an app that
+     * was never scanned (and that isn't even installed). A signature match must
+     * only ever come from a real scan.
+     */
+    private fun fallBackToSamples() {
+        apps = SampleData.apps.map { it.copy(sig = null) }
+        loadedFromDevice = false
+        enumerationFailed = true
     }
 
     /** User-facing apps only: launchable, or user-installed without a launcher. */

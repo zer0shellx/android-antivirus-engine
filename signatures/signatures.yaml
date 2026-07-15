@@ -1,17 +1,23 @@
-# Signature source of truth for the prototype.
+# Curated signature definitions for the prototype.
 #
 # These are TEST signatures only:
 #   - EICAR is the industry-standard antivirus test string (safe, not malware).
 #   - The "dummy-*" entries are made-up hashes used purely to show multiple
 #     categories/severities in the demo. They will never match a real file.
 #
+# The bulk of the database is NOT here: `import_bazaar.py` writes real
+# MalwareBazaar hashes to `imported.json`, and `generate.py` merges that feed
+# with this file. Entries here win on a hash collision. Keep this file curated
+# and human-readable; let imported.json carry the volume.
+#
 # Run `python generate.py` after editing this file to regenerate the JSON
 # consumed by the backend and bundled into the Android app's assets.
 #
-# Bump `version` any time you add/remove/change an entry below -- the app
-# uses it to decide whether a fresh GET /signatures pull is needed.
+# Bump `version` any time you add/remove/change an entry below, or after a
+# fresh import -- the app uses it to decide whether a GET /signatures pull is
+# needed.
 
-version: 2
+version: 3
 
 signatures:
   - md5: "44d88612fea8a8f36de82e1278abb02f"

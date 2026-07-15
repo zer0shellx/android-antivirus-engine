@@ -6,17 +6,24 @@ package com.sentinel.antivirus.data
  * scoring engine are written against this same model.
  *
  * Detection uses the repo's real signature database (see [signatureDbVersion]
- * / [signatureDb], which mirror `backend/signatures.json`). Sample apps below
- * carry a [SigMatch] when their file hash "matches" one of those definitions.
+ * / [signatureDb]). Sample apps below carry a [SigMatch] when their file hash
+ * "matches" one of those definitions.
  */
 object SampleData {
 
-    /** Bundle version, mirrors `signatures.json` -> `version`. */
+    /**
+     * Version of the compiled-in fallback set below. Deliberately lower than
+     * the generated bundle's version so `assets/signatures.json` always wins
+     * in [SignatureDb.load].
+     */
     const val signatureDbVersion = 2
 
     /**
-     * Local signature definitions, mirroring `backend/signatures.json`. These
-     * are safe TEST signatures only (EICAR + demo entries).
+     * Last-resort fallback definitions, used only when both the synced and
+     * bundled `signatures.json` fail to load. This is the curated subset of
+     * `signatures/signatures.yaml` (EICAR + demo entries) -- NOT the full
+     * database, which carries ~13k imported hashes and lives in the generated
+     * bundle. Safe TEST signatures only.
      */
     val signatureDb = listOf(
         Signature("44d88612fea8a8f36de82e1278abb02f", "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "EICAR-Test-File", "test", "info"),

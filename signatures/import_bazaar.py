@@ -1,55 +1,79 @@
-"""Import recent malware hashes from MalwareBazaar into signatures.yaml.
+"""Import Android malware hashes from MalwareBazaar into imported.json.
 
-MalwareBazaar (abuse.ch) publishes a free feed of recent malware samples with
-SHA-256 / MD5 hashes, signature family, and file type. This script pulls a
-batch, keeps Android-relevant entries (APK/DEX/JAR or any sample when
---all is given), and merges them into signatures.yaml, bumping the version.
+MalwareBazaar (abuse.ch) publishes a free dump of every sample it has
+catalogued, with SHA-256 / MD5, file type, and signature family. This script
+downloads that dump, keeps the Android-relevant rows (apk/dex/jar), and writes
+them to `imported.json` — the bulk feed that `generate.py` merges with the
+curated `signatures.yaml`.
 
 Usage:
-    python import_bazaar.py                # recent APKs, up to 500
-    python import_bazaar.py --limit 2000   # grow the DB toward the PDF's 10k+
-    python import_bazaar.py --all          # any file type, not just Android
+    python import_bazaar.py                 # all Android samples (~13k)
+    python import_bazaar.py --limit 5000    # cap the number imported
+    python import_bazaar.py --types apk,dex # narrow the file types
+    python import_bazaar.py --keep-download # reuse full.zip on the next run
 
 Then run `python generate.py` to regenerate the JSON consumed by the backend
-and bundled into the app. Requires: pip install requests pyyaml
+and bundled into the app. Requires: pip install requests
 
-Note: MalwareBazaar's API is free but may require an Auth-Key header for some
-endpoints; set MALWAREBAZAAR_API_KEY if your queries are rejected.
+Why the CSV dump and not the REST API: the `get_recent` endpoint caps at the
+1000 most recent samples (overwhelmingly Windows exe/dll), which yields only a
+handful of APKs per call and cannot populate a real database. The dump is the
+only endpoint that returns the full Android corpus. It also needs no auth key,
+whereas mb-api.abuse.ch now rejects unauthenticated queries with HTTP 401.
+
+Only hashes and metadata are downloaded — never malware samples.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
+import csv
+import io
+import json
 import sys
+import zipfile
 from pathlib import Path
 
 try:
     import requests
-    import yaml
 except ImportError:
-    print("error: pip install requests pyyaml", file=sys.stderr)
+    print("error: pip install requests", file=sys.stderr)
     sys.exit(1)
 
-SOURCE = Path(__file__).resolve().parent / "signatures.yaml"
-API = "https://mb-api.abuse.ch/api/v1/"
-ANDROID_TYPES = {"apk", "dex", "jar", "zip"}
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "imported.json"
+DUMP_URL = "https://bazaar.abuse.ch/export/csv/full/"
+DUMP_CACHE = HERE / "full.zip"
 
-# Map MalwareBazaar tags/signatures to our coarse categories.
+# apk/dex are Android proper; jar is JVM bytecode that shows up in Android
+# droppers. Generic `zip` is deliberately excluded — MalwareBazaar holds ~59k
+# of them and they are mostly not Android, so including them would inflate the
+# signature count without improving Android detection.
+DEFAULT_TYPES = "apk,dex,jar"
+
+# CSV columns (see the dump's own header comment):
+# first_seen, sha256, md5, sha1, reporter, file_name, file_type_guess, mime, signature, ...
+COL_SHA256, COL_MD5, COL_FILE_NAME, COL_TYPE, COL_SIGNATURE = 1, 2, 5, 6, 8
+
+# Map MalwareBazaar signature families / tags to our coarse categories.
 CATEGORY_HINTS = {
     "trojan": "trojan",
     "banker": "trojan",
+    "ransom": "trojan",
+    "dropper": "trojan",
     "spy": "spyware",
     "spyware": "spyware",
+    "stealer": "spyware",
+    "rat": "spyware",
     "adware": "pua",
     "pua": "pua",
     "riskware": "pua",
-    "ransom": "trojan",
+    "hack": "pua",
 }
 
 
-def classify(signature: str | None, tags: list[str]) -> str:
-    haystack = " ".join([(signature or "").lower(), *[t.lower() for t in tags]])
+def classify(signature: str, file_name: str) -> str:
+    haystack = f"{signature} {file_name}".lower()
     for needle, category in CATEGORY_HINTS.items():
         if needle in haystack:
             return category
@@ -60,68 +84,103 @@ def severity_for(category: str) -> str:
     return {"trojan": "high", "spyware": "medium", "pua": "low"}.get(category, "medium")
 
 
-def fetch(limit: int) -> list[dict]:
-    headers = {}
-    key = os.getenv("MALWAREBAZAAR_API_KEY")
-    if key:
-        headers["Auth-Key"] = key
-    # get_recent returns the latest 100/1000 additions.
-    selector = "1000" if limit > 100 else "100"
-    resp = requests.post(API, data={"query": "get_recent", "selector": selector}, headers=headers, timeout=30)
+def download(dest: Path) -> None:
+    if dest.exists():
+        print(f"reusing cached {dest.name} ({dest.stat().st_size / 1e6:.0f} MB)")
+        return
+    print(f"downloading {DUMP_URL} ...")
+    resp = requests.get(DUMP_URL, timeout=300, stream=True)
     resp.raise_for_status()
-    payload = resp.json()
-    if payload.get("query_status") != "ok":
-        print(f"error: MalwareBazaar returned {payload.get('query_status')}", file=sys.stderr)
-        sys.exit(2)
-    return payload.get("data", [])
+    written = 0
+    with dest.open("wb") as f:
+        for chunk in resp.iter_content(256 * 1024):
+            f.write(chunk)
+            written += len(chunk)
+    print(f"downloaded {written / 1e6:.0f} MB")
+
+
+def extract(dump: Path, types: set[str], limit: int | None) -> list[dict]:
+    out: list[dict] = []
+    seen: set[str] = set()
+    skipped = 0
+
+    with zipfile.ZipFile(dump) as z:
+        name = z.namelist()[0]
+        with z.open(name) as raw:
+            text = io.TextIOWrapper(raw, encoding="utf-8", errors="replace")
+            rows = csv.reader(
+                (line for line in text if not line.startswith("#")),
+                skipinitialspace=True,
+            )
+            for row in rows:
+                if limit is not None and len(out) >= limit:
+                    break
+                if len(row) <= COL_SIGNATURE:
+                    continue
+                if row[COL_TYPE].strip().lower() not in types:
+                    continue
+
+                sha256 = row[COL_SHA256].strip().lower()
+                md5 = row[COL_MD5].strip().lower()
+                # generate.py enforces these shapes; drop malformed rows here so
+                # one bad row can't fail the whole bundle build.
+                if len(sha256) != 64 or len(md5) != 32 or sha256 in seen:
+                    skipped += 1
+                    continue
+                seen.add(sha256)
+
+                file_name = row[COL_FILE_NAME].strip()
+                signature = row[COL_SIGNATURE].strip()
+                file_type = row[COL_TYPE].strip().lower()
+                # ~48% of rows are unnamed ("n/a"); give them a stable label
+                # rather than surfacing "n/a" as a threat name in the UI.
+                if not signature or signature.lower() == "n/a":
+                    name_label = f"MalwareBazaar-{file_type.upper()}-Generic"
+                else:
+                    name_label = signature
+
+                category = classify(signature, file_name)
+                out.append(
+                    {
+                        "md5": md5,
+                        "sha256": sha256,
+                        "name": name_label,
+                        "category": category,
+                        "severity": severity_for(category),
+                    }
+                )
+
+    if skipped:
+        print(f"skipped {skipped} malformed/duplicate rows")
+    return out
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--limit", type=int, default=500)
-    parser.add_argument("--all", action="store_true", help="include non-Android file types")
+    parser.add_argument("--limit", type=int, default=None, help="cap imported signatures")
+    parser.add_argument("--types", default=DEFAULT_TYPES, help=f"file types (default: {DEFAULT_TYPES})")
+    parser.add_argument("--keep-download", action="store_true", help="keep full.zip for reuse")
     args = parser.parse_args()
 
-    with SOURCE.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+    types = {t.strip().lower() for t in args.types.split(",") if t.strip()}
 
-    existing = {s["sha256"].lower() for s in data["signatures"]}
-    added = 0
+    download(DUMP_CACHE)
+    try:
+        signatures = extract(DUMP_CACHE, types, args.limit)
+    finally:
+        if not args.keep_download and DUMP_CACHE.exists():
+            DUMP_CACHE.unlink()
 
-    for entry in fetch(args.limit):
-        if added >= args.limit:
-            break
-        file_type = (entry.get("file_type") or "").lower()
-        if not args.all and file_type not in ANDROID_TYPES:
-            continue
-        sha256 = (entry.get("sha256_hash") or "").lower()
-        md5 = (entry.get("md5_hash") or "").lower()
-        if not sha256 or sha256 in existing:
-            continue
-
-        category = classify(entry.get("signature"), entry.get("tags") or [])
-        name = entry.get("signature") or f"MalwareBazaar-{file_type or 'sample'}"
-        data["signatures"].append(
-            {
-                "md5": md5 or f"dummy-md5-{sha256[:22]}",
-                "sha256": sha256,
-                "name": name,
-                "category": category,
-                "severity": severity_for(category),
-            }
-        )
-        existing.add(sha256)
-        added += 1
-
-    if added == 0:
-        print("no new signatures matched the filter; nothing changed")
+    if not signatures:
+        print("no signatures matched the filter; nothing written")
         return
 
-    data["version"] = int(data.get("version", 1)) + 1
-    with SOURCE.open("w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
-
-    print(f"added {added} signatures, bumped version to {data['version']}")
+    OUT.write_text(
+        json.dumps({"source": "MalwareBazaar", "signatures": signatures}, indent=1) + "\n",
+        encoding="utf-8",
+    )
+    by_type = ", ".join(sorted(types))
+    print(f"wrote {OUT.name}: {len(signatures)} signatures ({by_type})")
     print("now run: python generate.py")
 
 

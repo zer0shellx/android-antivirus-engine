@@ -2,6 +2,7 @@ package com.sentinel.antivirus.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONArray
@@ -23,15 +24,26 @@ data class QuarantineRecord(
     val sha256: String,
     val quarantinedAt: Long,
     val vaultFile: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    /**
+     * Whether the source file was actually removed after being vaulted. False
+     * means an encrypted copy exists but the threat is still in place — the UI
+     * must not claim the file was "moved" in that case.
+     */
+    val originalRemoved: Boolean = false
 )
 
 /**
  * Encrypted quarantine vault. A detected file is copied into a ".qtn" file
  * under filesDir/quarantine, encrypted with AES-GCM under a key held in the
- * Android Keystore (never exported), and a record is persisted. Isolating a
- * copy neutralizes an actively-scanned file while keeping it recoverable for
- * analysis. Adapted from the original com.avengine quarantine repository.
+ * Android Keystore (never exported), and a record is persisted. The vaulted
+ * copy is recoverable for analysis.
+ *
+ * Removing the original is best-effort and often impossible: a file picked via
+ * GetContent is handed over read-only, so it can only be vaulted, not deleted.
+ * Files reached through a granted SAF tree can be deleted. Each record carries
+ * [QuarantineRecord.originalRemoved] so callers can report what actually
+ * happened instead of assuming the threat is gone.
  */
 object Quarantine {
 
@@ -59,8 +71,10 @@ object Quarantine {
     private fun vaultDir(): File = File(appCtx.filesDir, "quarantine").apply { mkdirs() }
 
     /**
-     * Encrypt a copy of [uri] into the vault and record it. Runs blocking I/O —
-     * call off the UI thread. Returns the record, or null on failure.
+     * Encrypt a copy of [uri] into the vault, then try to remove the source.
+     * Runs blocking I/O — call off the UI thread. Returns the record, or null
+     * on failure. Check [QuarantineRecord.originalRemoved] before telling the
+     * user the threat is gone.
      */
     fun quarantine(uri: Uri, result: ApkScanResult, match: SigMatch, timeMillis: Long): QuarantineRecord? {
         return try {
@@ -79,7 +93,9 @@ object Quarantine {
                 sha256 = result.sha256,
                 quarantinedAt = timeMillis,
                 vaultFile = vaultFile.name,
-                sizeBytes = vaultFile.length()
+                sizeBytes = vaultFile.length(),
+                // Only attempt this once the copy is safely encrypted.
+                originalRemoved = tryDeleteOriginal(uri)
             )
             records.add(record)
             saveRecords()
@@ -88,6 +104,15 @@ object Quarantine {
             null
         }
     }
+
+    /**
+     * Best-effort removal of the vaulted source. Succeeds for documents in a
+     * granted SAF tree; fails (harmlessly) for read-only GetContent URIs, which
+     * the platform gives no delete permission for.
+     */
+    private fun tryDeleteOriginal(uri: Uri): Boolean = runCatching {
+        DocumentsContract.deleteDocument(appCtx.contentResolver, uri)
+    }.getOrDefault(false)
 
     /** Permanently delete a quarantined item's encrypted blob and record. */
     fun delete(id: String): Boolean {
@@ -145,7 +170,9 @@ object Quarantine {
                         sha256 = o.getString("sha256"),
                         quarantinedAt = o.getLong("quarantinedAt"),
                         vaultFile = o.getString("vaultFile"),
-                        sizeBytes = o.getLong("sizeBytes")
+                        sizeBytes = o.getLong("sizeBytes"),
+                        // Absent in records written before this field existed.
+                        originalRemoved = o.optBoolean("originalRemoved", false)
                     )
                 )
             }
@@ -166,6 +193,7 @@ object Quarantine {
                     .put("quarantinedAt", r.quarantinedAt)
                     .put("vaultFile", r.vaultFile)
                     .put("sizeBytes", r.sizeBytes)
+                    .put("originalRemoved", r.originalRemoved)
             )
         }
         runCatching { File(appCtx.filesDir, RECORDS_FILE).writeText(arr.toString()) }
