@@ -15,8 +15,13 @@
 
     <!-- usesCleartextTraffic: the dev backend (FastAPI) runs on plain HTTP.
          Replace with a network security config pinned to HTTPS for production. -->
+    <!-- allowBackup=false: app-private storage holds the quarantine records and
+         the passcode hash. Android auto-backup would copy those off-device,
+         where they are no longer protected by the app sandbox. (The vault blobs
+         themselves stay unreadable either way — their Keystore key is not
+         backed up — but the metadata should not leave the device.) -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"

@@ -68,7 +68,10 @@ fun apkScreen(ui: Ui, nav: Nav): View = with(ui) {
         val c = RiskEngine.severityColor(match.severity)
         val hero = row().apply { background = radialCard(c, 0.16f, 18, alpha(c, 0.4f), centerX = 0.8f) }
         hero.pad(20, 20, 20, 20)
-        hero.addView(ring(96, 8, 98f, c, "98", 30, "RISK", 9))
+        // A hash match is a fact, not a score. This used to render a hard-coded
+        // "98 RISK" for every match, which invented a precision the scanner
+        // never computed — a picked file has no behavior to score.
+        hero.addView(ring(96, 8, 100f, c, "!", 30, "MATCH", 9))
         val heroRight = col()
         heroRight.addView(text(match.category, 12, roboto(600), pillText, upper = true).apply {
             background = rounded(c, 8); setPadding(dp(11), dp(4), dp(11), dp(4))

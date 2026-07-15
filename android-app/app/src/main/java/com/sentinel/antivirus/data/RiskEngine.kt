@@ -53,20 +53,6 @@ object RiskEngine {
         else -> "normal"
     }
 
-    /** Deterministic pseudo SHA-256-looking hash, matching the reference. */
-    fun hashFor(id: String): String {
-        var h = 7L
-        for (c in id) h = (h * 33 + c.code) and 0xFFFFFFFFL
-        var x = h and 0xFFFFFFFFL
-        val hx = "0123456789abcdef"
-        val sb = StringBuilder(64)
-        repeat(64) {
-            x = (x * 1103515245L + 12345L) and 0xFFFFFFFFL
-            sb.append(hx[(x and 15L).toInt()])
-        }
-        return sb.toString()
-    }
-
     // ---- aggregate analyzers ----------------------------------------------
 
     fun highRisk(list: List<AppInfo>) = list.filter { it.score >= threshold }

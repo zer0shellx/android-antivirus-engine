@@ -1,10 +1,12 @@
 package com.sentinel.antivirus.ui.screens
 
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.ProtectionLog
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
@@ -139,11 +141,21 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     root.add(sectionLabel("Recent activity"), MP, WC, top = dp(20))
 
     val activityList = col()
-    val acts = listOf(
-        ActivityItem("Calculator Pro flagged", "Behavior engine · 2m ago", RD, "82"),
-        ActivityItem("Full scan completed", "today, 9:12", GR, "DONE"),
-        ActivityItem("TV Remote Control installed", "yesterday · sideloaded", AM, "91")
-    )
+    // Real events from the protection log. This list used to be hard-coded, so
+    // every device claimed the same scan and detections had happened — an
+    // antivirus must never invent history the user might act on.
+    val acts = ProtectionLog.events().map { e ->
+        ActivityItem(
+            e.title,
+            DateUtils.getRelativeTimeSpanString(
+                e.at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+            ).toString(),
+            if (e.danger) RD else GR,
+            if (e.danger) "THREAT" else "CLEAN"
+        )
+    }.ifEmpty {
+        listOf(ActivityItem("No activity yet", "Install an app or run a scan", FAINT, "—"))
+    }
     acts.forEachIndexed { i, a ->
         val rowItem = row().apply {
             gravity = Gravity.CENTER_VERTICAL

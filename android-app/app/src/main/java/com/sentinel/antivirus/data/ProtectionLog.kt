@@ -13,15 +13,21 @@ data class ProtectionEvent(
 )
 
 /**
- * Persistent record of what real-time protection has done: how many installs
- * it has vetted, how many it blocked, and a rolling feed of recent events.
- * Written by [PackageInstallReceiver], read by the Protection screen.
+ * Persistent record of what real-time protection has seen: how many installs it
+ * has vetted, how many turned out to be threats, and a rolling feed of recent
+ * events. Written by [PackageInstallReceiver], read by the Protection screen.
+ *
+ * Note the vocabulary: installs are **vetted** and threats are **detected** —
+ * never "blocked". Detection happens after the install completes, so nothing is
+ * ever prevented; see [PackageInstallReceiver].
  */
 object ProtectionLog {
 
     private const val FILE = "sentinel_protection_log"
     private const val K_VETTED = "vetted"
-    private const val K_BLOCKED = "blocked"
+
+    /** Storage key kept as "blocked" for continuity with logs already on device. */
+    private const val K_THREATS = "blocked"
     private const val K_EVENTS = "events"
     private const val MAX_EVENTS = 25
 
@@ -34,13 +40,15 @@ object ProtectionLog {
     }
 
     val vetted: Int get() = sp.getInt(K_VETTED, 0)
-    val blocked: Int get() = sp.getInt(K_BLOCKED, 0)
 
-    fun record(event: ProtectionEvent, blocked: Boolean) {
+    /** Installs that matched a signature. Detected, not prevented. */
+    val threats: Int get() = sp.getInt(K_THREATS, 0)
+
+    fun record(event: ProtectionEvent, threat: Boolean) {
         val events = (listOf(event) + events()).take(MAX_EVENTS)
         sp.edit()
             .putInt(K_VETTED, vetted + 1)
-            .putInt(K_BLOCKED, this.blocked + if (blocked) 1 else 0)
+            .putInt(K_THREATS, threats + if (threat) 1 else 0)
             .putString(K_EVENTS, serialize(events))
             .apply()
     }

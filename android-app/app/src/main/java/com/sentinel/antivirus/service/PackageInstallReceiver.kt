@@ -38,11 +38,14 @@ class PackageInstallReceiver : BroadcastReceiver() {
 
         Prefs.init(context)
         ProtectionLog.init(context)
-        SignatureDb.load(context)
 
         val pending = goAsync()
         Thread {
             try {
+                // Parses the ~3 MB bundle on a cold process, no-ops on a warm
+                // one. Must stay inside the worker: onReceive runs on the main
+                // thread, and a broadcast that blocks there is an ANR.
+                SignatureDb.load(context)
                 analyze(context, pkg)
             } finally {
                 pending.finish()
@@ -68,16 +71,25 @@ class PackageInstallReceiver : BroadcastReceiver() {
 
         val match = SignatureDb.match(hashes.md5, hashes.sha256)
         if (match != null) {
+            // Not "blocked": PACKAGE_ADDED fires *after* the install completes,
+            // and a user-space app cannot stop it. The app is on the device and
+            // able to run. Saying otherwise would tell the user they are safe
+            // when they are not.
             ProtectionLog.record(
-                ProtectionEvent("Blocked install: $name", "Matched signature ${match.name} (${match.category})", true, System.currentTimeMillis()),
-                blocked = true
+                ProtectionEvent(
+                    "Threat detected: $name",
+                    "Matched signature ${match.name} (${match.category}) · installed — remove it now",
+                    true,
+                    System.currentTimeMillis()
+                ),
+                threat = true
             )
             notifyThreat(context, name, match.name)
             Backend.reportDetection(hashes.sha256, hashes.md5, pkg, match, verdict = "flagged")
         } else {
             ProtectionLog.record(
                 ProtectionEvent("Analyzed: $name", "Signature database · no match · clean", false, System.currentTimeMillis()),
-                blocked = false
+                threat = false
             )
         }
     }

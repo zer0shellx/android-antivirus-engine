@@ -33,7 +33,11 @@ fun accessibilityScreen(ui: Ui, nav: Nav): View = with(ui) {
         card.addView(appIcon(a.letter, a.iconBg.toInt(), 44, 12, 18))
         val mid = col()
         mid.addView(text(a.name, 14, sg(600), TEXT))
-        mid.addView(text("Accessibility service ENABLED", 11, roboto(500), AM), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
+        // "Declares", not "ENABLED": this comes from the app's manifest, which
+        // says what it *can* ask for. Whether the user actually turned it on
+        // lives in Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, which we
+        // don't read — so we must not claim it.
+        mid.addView(text("Declares an accessibility service", 11, roboto(500), AM), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
         card.add(mid, 0, WC, weight = 1f, left = dp(13), right = dp(13))
         card.addView(scoreBadge(a.score, riskColor, 40, 11, 15))
         listCol.add(card, MP, WC, top = if (i == 0) 0 else dp(9))

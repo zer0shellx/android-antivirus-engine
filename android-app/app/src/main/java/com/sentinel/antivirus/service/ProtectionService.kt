@@ -95,10 +95,13 @@ class ProtectionService : Service() {
             .setColor(Color.parseColor("#34D399"))
             .setColorized(true)
             .setContentTitle("Protection active")
-            .setContentText("Monitoring installs, permissions & behavior")
+            // Only install monitoring runs continuously. Permission and
+            // behavior analysis happen during an on-demand scan, so claiming
+            // them here would overstate what is actually running.
+            .setContentText("Checking every new app you install")
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText("Sentinel is watching for accessibility abuse, risky foreground services and sideloaded installs in real time.")
+                    .bigText("Sentinel hashes each newly installed app and checks it against the signature database. Run a scan to also review permissions and foreground services.")
             )
             .setOngoing(true)
             .setShowWhen(false)

@@ -52,7 +52,9 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
 
     val mid = col()
     mid.addView(text(if (on) "Protection active" else "Protection off", 17, sg(600), TEXT))
-    mid.addView(text(if (on) "Every new install is analyzed instantly" else "Your device is not being monitored", 12, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
+    // "checked as soon as it installs", not "instantly" — the check runs after
+    // the install finishes, so it cannot prevent one.
+    mid.addView(text(if (on) "Every new app is checked as soon as it installs" else "Your device is not being monitored", 12, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
     status.add(mid, 0, WC, weight = 1f, left = dp(14))
 
     val protToggle = toggleSwitch(on).apply { onTap { nav.requestSetProtection(!on) } }
@@ -69,7 +71,7 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
         return c
     }
     statsRow.add(statCard(ProtectionLog.vetted.toString(), CY, "Installs vetted"), 0, WC, weight = 1f, right = dp(5))
-    statsRow.add(statCard(ProtectionLog.blocked.toString(), RD, "Blocked"), 0, WC, weight = 1f, left = dp(5))
+    statsRow.add(statCard(ProtectionLog.threats.toString(), RD, "Threats found"), 0, WC, weight = 1f, left = dp(5))
     root.add(statsRow, MP, WC, top = dp(14))
 
     // ---- controls ----
