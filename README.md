@@ -2,12 +2,45 @@
 
 # Android Antivirus Engine
 
-Android Antivirus Engine is a Kotlin + FastAPI prototype for an Android threat detection and
-response platform. It implements a practical MVP slice of an antivirus system: on-demand scanning,
-local/cloud signatures, encrypted quarantine, privacy-first telemetry, and a backend dashboard.
+A working Android antivirus. It reads your real installed apps, hashes them, and matches them
+against **13,329 real malware signatures**. Detections are encrypted into a local vault and
+reported to a FastAPI backend with a dashboard.
 
-This project is based on **Project 4: Android Antivirus Engine - Real-Time Threat Detection &
-Response Platform** from the internship project brief.
+The detection is real, not simulated — real `PackageManager` enumeration, real MD5/SHA-256
+hashing, real MalwareBazaar hashes, and an EICAR test file that detects end to end. It is **not
+production-ready**: transport is plain HTTP and there is no dashboard auth. See
+[Security Notes](#security-notes).
+
+This project implements **Project 4: Android Antivirus Engine — Real-Time Threat Detection &
+Response Platform** from the CyShield RedOps 2026 internship brief.
+
+## Status against the brief's MVP Scope
+
+The brief defines five MVP items. Measured honestly:
+
+| MVP requirement | Status |
+|---|---|
+| On-demand full-device scan, MD5/SHA-256, **10,000+** bundled signatures | **Done** — 13,329 |
+| Admin dashboard: scan logs, threats, device status, single fleet | **Done** — server-rendered |
+| Basic quarantine: encrypted sandbox + notification + manual remediation | **Mostly** — vault is real; an *installed* app can't be auto-isolated (see below) |
+| Cloud signature sync, **daily incremental** via REST | **Half** — sync works and is signature-verified, but it is a full-bundle refresh on a manual tap. No delta, no scheduler |
+| Real-time monitor of `/data/app/`, Downloads, storage, **with interception** | **Partial** — new installs are detected after the fact. Filesystem monitoring and interception are out of reach (see below) |
+
+Roughly **70%** of the MVP. The static-detection half is strong; the "real-time" and
+"self-updating" halves are the thin ones.
+
+### Why interception is missing
+
+The brief specifies "a **signed system-level application**". This is a normal user-installed APK.
+That tier cannot intercept filesystem writes or block an install — it needs platform signing keys
+from the device vendor, device-owner deployment, root, or vendor/ROM support. None were available,
+so the project was scoped to what a user-space app can honestly do: **detect a new app after its
+install completes** (`PACKAGE_ADDED`).
+
+This is a deployment-tier constraint, not an Android impossibility — and it shapes the UI's
+vocabulary. Installs are "vetted", threats are "detected", nothing is ever "blocked". Telling a
+user malware was blocked while it sits installed and running would be the worst failure this
+project could have.
 
 ## Features
 
@@ -30,10 +63,10 @@ Response Platform** from the internship project brief.
 ## Repository Structure
 
 ```text
-android-app/   Android Kotlin app
-backend/       FastAPI backend, SQLite storage, HTML dashboard
-docs/          Architecture, setup, and MVP status notes
-signatures/    YAML signatures and bundle generator
+android-app/   Android Kotlin app (com.sentinel.antivirus)
+backend/       FastAPI backend, SQLite storage, HTML dashboard, bundle signing
+docs/          Architecture, threat model, setup, benchmarking, MVP status
+signatures/    Signature sources, bundle generator, signing keygen, MalwareBazaar importer
 ```
 
 ## Architecture
@@ -58,8 +91,12 @@ claim it was. See [docs/clean-architecture.md](docs/clean-architecture.md) for w
 
 Related docs:
 
-- [Understanding the Flow of the Project](docs/understanding-the-flow-of-the-project.md)
-- [Architecture & Threat Model](docs/architecture-and-threat-model.md)
+- [Understanding the Flow of the Project](docs/understanding-the-flow-of-the-project.md) — **start here** if you are new
+- [Architecture & Threat Model](docs/architecture-and-threat-model.md) — D1 deliverable: trust boundaries, STRIDE, gaps
+- [Architecture (short version)](docs/architecture.md)
+- [Clean Architecture notes](docs/clean-architecture.md) — layering, and why the Android side isn't
+- [Setup](docs/setup.md) — step-by-step from clone to a live detection
+- [Benchmarking (D7)](docs/benchmarking.md) — method written, **results table empty**
 - [Demo Results](docs/demo-results.md)
 - [MVP Status](docs/mvp-status.md)
 
@@ -146,49 +183,60 @@ it is a guess.
 
 ## Safe Test Detection
 
-The project uses the industry-standard EICAR antivirus test string. It is safe and is used only to
-prove detection behavior.
+EICAR is the industry-standard antivirus **test string** — safe, not malware, recognised by every
+real engine for exactly this purpose. It is how you prove detection works without touching a real
+sample.
 
-Create a file containing exactly:
+Create a file containing exactly this, with **no trailing newline** (it changes the hash):
 
 ```text
 X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*
 ```
 
-No trailing newline. Then select that folder in the Android app and run a scan.
+Push it to a device and scan it:
 
-## MVP Status
+```powershell
+adb push eicar.txt /sdcard/Download/eicar.txt
+```
 
-Implemented:
+In the app: **Scan → APK scanner → Choose a file to scan → eicar.txt**. It detects, and you can
+quarantine it from that screen. The detection then appears on `/dashboard`.
 
-- Full-device, folder, and single-file scanning.
-- MD5 and SHA-256 matching against 13,329 signatures (the brief's MVP target is 10,000+).
-- Post-install detection of newly installed apps.
-- Signed cloud signature sync, verified on-device.
-- Encrypted quarantine.
-- Telemetry and device status dashboard.
+Use the **APK scanner**, not the Storage scanner: the storage scan reports matches but has no
+quarantine action. Windows Defender may block creating the file on your PC — create it inside the
+emulator instead (`adb shell`), see [docs/demo-results.md](docs/demo-results.md).
 
-Still prototype-level:
+## Known Gaps
 
-- Backend storage is SQLite, not PostgreSQL (D3 asks for PostgreSQL/MongoDB).
-- Signature sync is a full-bundle refresh on a manual tap — the brief asks for **daily incremental**
-  updates. Neither the delta nor the schedule exists yet.
-- Transport is plain HTTP. Bundle signing stops forged definitions, but not eavesdropping, and not
-  an attacker silently withholding updates.
-- Dashboard is server-rendered HTML, not a React/Vue admin UI (D6).
-- No NDK component (D2 specifies "Kotlin/Java + NDK").
-- D7's performance report has a documented method ([docs/benchmarking.md](docs/benchmarking.md))
-  but **no measurements** — the targets (sub-2% battery, sub-100MB idle) are unverified.
+The MVP scorecard is at the [top](#status-against-the-briefs-mvp-scope). What is missing, and why:
 
-Important limitation:
+**Core MVP scope, still open:**
 
-The brief describes "a signed system-level application". This is a normal user-installed APK, so
-real-time monitoring of `/data/app/` and file-system writes, and *blocking* an install, are out of
-reach: they need platform signing keys, device-owner deployment, root, or vendor/ROM support. The
-honest ceiling reached here is **detection after an install completes** (`PACKAGE_ADDED`), which
-the UI is careful to call "detected" and never "blocked".
+- **Delta + daily sync.** The brief names incremental updates twice (Objectives and MVP Scope), so
+  this is not a stretch goal. Today it is a full ~2.5 MB refresh on a manual tap; there is no
+  scheduler in the app at all.
+- **HTTPS.** Transport is plain HTTP. Bundle signing stops forged definitions, but not
+  eavesdropping, and not an attacker silently withholding updates so a device keeps stale ones.
+- **D7 measurements.** The method is written ([docs/benchmarking.md](docs/benchmarking.md)); the
+  results table is empty, so the targets (sub-2% battery, sub-100MB idle) are **unverified**.
 
-See [docs/mvp-status.md](docs/mvp-status.md) for the detailed MVP mapping.
+**Deliverable formats not met:** PostgreSQL/MongoDB (D3 — SQLite today) · React/Vue dashboard
+(D6 — server-rendered HTML) · NDK (D2 — no native code).
+
+**Known accuracy issues:**
+
+- Risk scoring reads the **manifest**, i.e. what an app *can* request — not what the user granted
+  or enabled. "Accessibility service abuse" (+25) fires on an app merely *declaring* the service;
+  `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` is never read. High-risk counts are probably
+  overstated.
+- Imported signature **category and severity are inferred**, not authoritative — see
+  [Signature Bundles](#signature-bundles).
+
+**No quarantine restore.** A vaulted file can be deleted but not put back, so a false positive is
+unrecoverable.
+
+Full mapping: [docs/mvp-status.md](docs/mvp-status.md). Threat model and STRIDE table:
+[docs/architecture-and-threat-model.md](docs/architecture-and-threat-model.md).
 
 ## Security Notes
 
