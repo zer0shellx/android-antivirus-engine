@@ -68,6 +68,17 @@ object AppCatalog {
         "android.permission.REQUEST_INSTALL_PACKAGES" to "Package Install"
     )
 
+    /**
+     * Android permission constants mapped to the friendly names rules and the UI
+     * are written against.
+     *
+     * Exposed so a picked APK is judged by exactly the same vocabulary as an
+     * installed one — a heuristic asking for "SMS" must mean the same thing in
+     * both places, or the two scan paths would silently disagree.
+     */
+    fun friendlyPermissions(requested: Array<String>?): List<String> =
+        requested.orEmpty().mapNotNull { PERM_MAP[it] }.distinct()
+
     fun load(ctx: Context) {
         try {
             val pm = ctx.packageManager

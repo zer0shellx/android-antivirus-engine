@@ -1,8 +1,16 @@
 package com.sentinel.antivirus.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.sentinel.antivirus.data.deep.ApkInspector
+import com.sentinel.antivirus.data.deep.RuleDb
+import com.sentinel.antivirus.data.deep.RuleEngine
+import com.sentinel.antivirus.data.deep.RuleHit
+import com.sentinel.antivirus.data.deep.ScanEvidence
+import com.sentinel.antivirus.data.deep.ScanVerdict
+import com.sentinel.antivirus.data.deep.VerdictEngine
 import java.io.File
 
 /** Manifest metadata parsed out of a scanned APK, when it is a valid APK. */
@@ -22,7 +30,20 @@ data class ApkScanResult(
     val match: SigMatch?,
     val meta: ApkMeta?,
     /** Source content URI, retained so a matched file can be quarantined. */
-    val uri: Uri
+    val uri: Uri,
+    /**
+     * The fused verdict. Null only when the file is not an APK — there is no
+     * code to analyse in a text file, and the hash result stands alone.
+     */
+    val verdict: ScanVerdict? = null,
+    /** Rules that fired, for the reasons list. */
+    val hits: List<RuleHit> = emptyList(),
+    /** Native libraries found. Code this scanner cannot read. */
+    val nativeLibs: List<String> = emptyList(),
+    /** Highest per-entry entropy; near 8 suggests a packed payload. */
+    val maxEntropy: Double = 0.0,
+    /** False when the APK could not be opened or held no readable DEX. */
+    val deepScanned: Boolean = false
 )
 
 /** Holds the most recent APK scan so the screen can render it after navigation. */
@@ -33,10 +54,17 @@ object ApkScanState {
 object ApkScanner {
 
     /**
-     * Hash a user-picked file and match it against [SignatureDb]. Runs
-     * blocking I/O — call from a background thread. Any file type is
-     * accepted (an EICAR test file works); APK manifest metadata is added
-     * when the file parses as an APK.
+     * Hash a user-picked file, match it against [SignatureDb], and — when it is
+     * an APK — open it up and run the heuristic rules over its code.
+     *
+     * This is the one scan that always goes deep. Everywhere else the
+     * orchestrator weighs the cost, but here the user has picked a single file
+     * and is waiting on the answer: they are asking "should I install this?",
+     * which is exactly the question a hash cannot answer for a sample nobody has
+     * catalogued yet.
+     *
+     * Runs blocking I/O — call from a background thread. Any file type is
+     * accepted (an EICAR test file works).
      */
     fun scan(ctx: Context, uri: Uri): ApkScanResult {
         val resolver = ctx.contentResolver
@@ -62,8 +90,13 @@ object ApkScanner {
             if (size < 0) size = tmp.length()
 
             val hashes = Hashing.hash(tmp)
+            val signature = SignatureDb.match(hashes.md5, hashes.sha256)
 
-            val meta = ctx.packageManager.getPackageArchiveInfo(tmp.absolutePath, 0)?.let { pi ->
+            val archive = ctx.packageManager.getPackageArchiveInfo(
+                tmp.absolutePath,
+                PackageManager.GET_PERMISSIONS
+            )
+            val meta = archive?.let { pi ->
                 ApkMeta(
                     pkg = pi.packageName,
                     versionName = pi.versionName ?: "?",
@@ -72,14 +105,46 @@ object ApkScanner {
                 )
             }
 
+            // Not an APK (an EICAR text file, say). There is no code to analyse,
+            // so the hash result stands on its own.
+            if (archive == null) {
+                return ApkScanResult(
+                    fileName = name, sizeLabel = sizeLabel(size),
+                    md5 = hashes.md5, sha256 = hashes.sha256,
+                    match = signature, meta = null, uri = uri,
+                    verdict = VerdictEngine.decide(signature, emptyList(), scanCompleted = true, deepCompleted = false)
+                )
+            }
+
+            RuleDb.load(ctx)
+            val deep = ApkInspector.inspect(tmp)
+            val evidence = ScanEvidence(
+                permissions = AppCatalog.friendlyPermissions(archive.requestedPermissions).toSet(),
+                strings = deep.strings,
+                nativeLibCount = deep.nativeLibs.size,
+                maxEntropy = deep.maxEntropy,
+                // A picked file has no installer, and its components are not
+                // registered on the device — so neither condition can be judged
+                // here, and leaving them false keeps us from inventing evidence.
+                installerUnknown = false,
+                hasUnprotectedExported = false,
+                deepComplete = deep.complete
+            )
+            val hits = RuleEngine.evaluate(evidence, RuleDb.rules)
+
             return ApkScanResult(
                 fileName = name,
                 sizeLabel = sizeLabel(size),
                 md5 = hashes.md5,
                 sha256 = hashes.sha256,
-                match = SignatureDb.match(hashes.md5, hashes.sha256),
+                match = signature,
                 meta = meta,
-                uri = uri
+                uri = uri,
+                verdict = VerdictEngine.decide(signature, hits, scanCompleted = true, deepCompleted = deep.complete),
+                hits = hits,
+                nativeLibs = deep.nativeLibs,
+                maxEntropy = deep.maxEntropy,
+                deepScanned = deep.complete
             )
         } finally {
             tmp.delete()

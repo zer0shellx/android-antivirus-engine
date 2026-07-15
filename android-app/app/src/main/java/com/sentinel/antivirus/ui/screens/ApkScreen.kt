@@ -9,6 +9,7 @@ import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.ApkScanState
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SignatureDb
+import com.sentinel.antivirus.data.deep.Verdict
 import com.sentinel.antivirus.ui.Nav
 
 fun apkScreen(ui: Ui, nav: Nav): View = with(ui) {
@@ -83,22 +84,96 @@ fun apkScreen(ui: Ui, nav: Nav): View = with(ui) {
         hero.add(heroRight, 0, WC, weight = 1f, left = dp(18))
         root.addView(hero, LinearLayout.LayoutParams(MP, WC))
     } else {
-        // ---- verdict hero: clean ----
-        val hero = row().apply { background = radialCard(GR, 0.13f, 18, alpha(GR, 0.3f), centerX = 0.8f) }
+        // ---- verdict hero: no signature match, so the heuristics decide ----
+        val v = result.verdict
+        val score = v?.score ?: 0
+        val (colour, label, blurb) = when (v?.verdict) {
+            Verdict.HIGH_RISK -> Triple(
+                RD, "HIGH RISK",
+                "No signature match, but its code and permissions combine in ways that have no honest explanation. Do not install."
+            )
+            Verdict.SUSPICIOUS -> Triple(
+                AM, "SUSPICIOUS",
+                "No signature match. Some risky traits — read the reasons below and decide whether they fit what this app claims to do."
+            )
+            Verdict.UNKNOWN -> Triple(
+                FAINT, "UNKNOWN",
+                "This file could not be analysed, so it has NOT been checked. That is not the same as safe."
+            )
+            else -> Triple(
+                GR, "NO MATCH",
+                if (result.deepScanned)
+                    "No signature match, and its code raised no rules. This does not guarantee the file is safe."
+                else
+                    "No signature match against the local database. Code was not analysed. This does not guarantee the file is safe."
+            )
+        }
+        val hero = row().apply { background = radialCard(colour, 0.13f, 18, alpha(colour, 0.3f), centerX = 0.8f) }
         hero.pad(20, 20, 20, 20)
-        hero.addView(ring(96, 8, 4f, GR, "OK", 26, "CLEAN", 9))
-        val heroRight = col()
-        heroRight.addView(text("NO MATCH", 12, roboto(600), pillText).apply {
-            background = rounded(GR, 8); setPadding(dp(11), dp(4), dp(11), dp(4))
-        })
-        heroRight.add(
-            text(
-                "No signature match against the local database. This does not guarantee the file is safe.",
-                13, roboto(400), SUBTLE, lineHeightMul = 1.45f
-            ), MP, WC, top = dp(10)
+        hero.addView(
+            if (v != null && v.verdict != Verdict.CLEAN && v.verdict != Verdict.UNKNOWN)
+                ring(96, 8, score.toFloat(), colour, score.toString(), 28, "RISK", 9)
+            else ring(96, 8, 4f, colour, if (v?.verdict == Verdict.UNKNOWN) "?" else "OK", 26, label.take(7), 9)
         )
+        val heroRight = col()
+        heroRight.addView(text(label, 12, roboto(600), pillText).apply {
+            background = rounded(colour, 8); setPadding(dp(11), dp(4), dp(11), dp(4))
+        })
+        heroRight.add(text(blurb, 13, roboto(400), SUBTLE, lineHeightMul = 1.45f), MP, WC, top = dp(10))
         hero.add(heroRight, 0, WC, weight = 1f, left = dp(18))
         root.addView(hero, LinearLayout.LayoutParams(MP, WC))
+    }
+
+    // ---- why: the rules that fired ----
+    if (result.hits.isNotEmpty()) {
+        root.add(sectionLabel("Why"), MP, WC, top = dp(18), bottom = dp(10))
+        val why = col()
+        result.hits.forEachIndexed { i, hit ->
+            val c = RiskEngine.severityColor(hit.rule.severity)
+            val card = col().apply { background = rounded(CARD_ALT, 14, alpha(c, 0.25f), 1) }
+            card.pad(14, 13, 14, 13)
+            val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            head.add(text(hit.rule.name, 14, sg(600), TEXT), weight = 1f)
+            head.addView(text("+${hit.rule.score}", 13, jb(600), c))
+            card.addView(head, LinearLayout.LayoutParams(MP, WC))
+            card.add(text(hit.rule.description, 12, roboto(400), MUTED, lineHeightMul = 1.4f), MP, WC, top = dp(6))
+            // The literal strings we found, so the accusation is checkable
+            // rather than something the user has to take on faith.
+            if (hit.matchedStrings.isNotEmpty()) {
+                card.add(
+                    text(hit.matchedStrings.joinToString("\n") { "· ${it.take(60)}" }, 10, jb(400), FAINT, lineHeightMul = 1.35f),
+                    MP, WC, top = dp(7)
+                )
+            }
+            why.add(card, MP, WC, top = if (i == 0) 0 else dp(9))
+        }
+        root.addView(why, LinearLayout.LayoutParams(MP, WC))
+    }
+
+    // ---- what the deep scan saw ----
+    if (result.deepScanned) {
+        root.add(sectionLabel("Code analysis"), MP, WC, top = dp(18), bottom = dp(10))
+        val deep = col().apply { background = rounded(CARD_ALT, 14, BORDER_FAINT, 1) }
+        deep.pad(14, 13, 14, 13)
+        fun line(k: String, v: String, c: Int = SUBTLE) {
+            val r = row()
+            r.add(text(k, 12, roboto(400), MUTED), weight = 1f)
+            r.addView(text(v, 12, jb(500), c))
+            deep.add(r, MP, WC, top = dp(4))
+        }
+        line("Native libraries", if (result.nativeLibs.isEmpty()) "none" else "${result.nativeLibs.size}", if (result.nativeLibs.isEmpty()) GR else AM)
+        line(
+            "Max entropy",
+            "%.2f / 8.00".format(result.maxEntropy),
+            if (result.maxEntropy > 7.8) AM else SUBTLE
+        )
+        if (result.maxEntropy > 7.8) {
+            deep.add(
+                text("High entropy suggests packed or encrypted content — sometimes a hidden payload, often just compressed media.", 11, roboto(400), MUTED, lineHeightMul = 1.4f),
+                MP, WC, top = dp(7)
+            )
+        }
+        root.add(deep, MP, WC)
     }
 
     // ---- APK metadata grid (when the file parsed as an APK) ----
