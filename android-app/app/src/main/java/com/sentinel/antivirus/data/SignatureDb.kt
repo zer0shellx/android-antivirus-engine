@@ -1,6 +1,7 @@
 package com.sentinel.antivirus.data
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -95,15 +96,52 @@ object SignatureDb {
         loaded = true
     }
 
-    /** Persist and activate a bundle fetched from the backend. */
+    /**
+     * Merge a fetched update into the database and persist the result.
+     *
+     * A delta only describes the difference, so the merged set is written back
+     * as a complete bundle. Storing deltas instead would mean replaying every
+     * one of them on each cold start, and any single lost file would silently
+     * corrupt the database.
+     *
+     * Returns the number of entries now active.
+     */
     @Synchronized
-    fun applyUpdate(ctx: Context, bundle: FetchedBundle) {
-        runCatching { File(ctx.filesDir, SYNCED_FILE).writeText(bundle.rawJson) }
-        version = bundle.version
-        entries = bundle.entries
+    fun applyUpdate(ctx: Context, update: SignatureUpdate): Int {
+        val merged = if (update.full) {
+            update.added
+        } else {
+            val removed = update.removed.toHashSet()
+            val addedSha = update.added.mapTo(HashSet()) { it.sha256 }
+            // Drop tombstoned hashes, and any the update re-sends with new
+            // labels, then append. Otherwise a relabelled signature would
+            // appear twice and the stale copy could win the index.
+            entries.filterNot { it.sha256 in removed || it.sha256 in addedSha } + update.added
+        }
+
+        entries = merged
+        version = update.version
         source = "synced"
         reindex()
         loaded = true
+        runCatching { File(ctx.filesDir, SYNCED_FILE).writeText(serialize(version, merged)) }
+        return merged.size
+    }
+
+    /** The bundle shape [parse] reads back, so a merged delta survives restart. */
+    private fun serialize(version: Int, list: List<Signature>): String {
+        val arr = JSONArray()
+        list.forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("md5", s.md5)
+                    .put("sha256", s.sha256)
+                    .put("name", s.name)
+                    .put("category", s.category)
+                    .put("severity", s.severity)
+            )
+        }
+        return JSONObject().put("version", version).put("signatures", arr).toString()
     }
 
     /**

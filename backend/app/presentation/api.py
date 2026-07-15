@@ -53,17 +53,43 @@ def create_app() -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @api.get("/signatures")
-    def get_signatures() -> Response:
+    def _signed(payload: dict) -> Response:
         # Serve pre-serialized bytes and sign those exact bytes: the device
         # verifies what it received, so the two sides can never disagree about
         # JSON formatting the way re-serializing both ends would allow.
-        body = json.dumps(_asdict(signature_service.current_bundle())).encode()
+        body = json.dumps(payload).encode()
         headers = {}
         if signer is not None:
             headers["X-Signature"] = signer.sign_b64(body)
             headers["X-Signature-Key-Id"] = signer.key_id
         return Response(content=body, media_type="application/json", headers=headers)
+
+    @api.get("/signatures")
+    def get_signatures(since: int | None = None) -> Response:
+        """The signature bundle, or only what changed since a device's version.
+
+        Without `since` this returns the full bundle, unchanged, so an older
+        client keeps working. With `since` it returns a delta — the brief's
+        "daily incremental update" — which is signed exactly like the full
+        bundle, since a forged delta is every bit as dangerous as a forged
+        bundle (dropping one hash is enough to blind the scanner to it).
+        """
+        if since is None:
+            return _signed(_asdict(signature_service.current_bundle()))
+
+        try:
+            delta = signature_service.delta_since(since)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        return _signed(
+            {
+                "version": delta.version,
+                "mode": "full" if delta.full else "delta",
+                "added": [asdict(s) for s in delta.added],
+                "removed": delta.removed,
+            }
+        )
 
     @api.post("/telemetry", status_code=status.HTTP_201_CREATED)
     def post_telemetry(

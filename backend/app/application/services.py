@@ -1,7 +1,13 @@
 from __future__ import annotations
 
 from app.application.ports import DetectionRepository, SignatureRepository
-from app.domain.models import Detection, DetectionRecord, DeviceStatus, SignatureBundle
+from app.domain.models import (
+    Detection,
+    DetectionRecord,
+    DeviceStatus,
+    SignatureBundle,
+    SignatureDelta,
+)
 
 
 class SignatureService:
@@ -10,6 +16,16 @@ class SignatureService:
 
     def current_bundle(self) -> SignatureBundle:
         return self._repository.get_bundle()
+
+    def delta_since(self, since: int) -> SignatureDelta:
+        """Changes since a device's bundle version.
+
+        A negative `since` is meaningless rather than merely stale, so it is
+        rejected instead of quietly treated as "send everything".
+        """
+        if since < 0:
+            raise ValueError("since must be zero or greater")
+        return self._repository.get_delta(since)
 
 
 class TelemetryService:

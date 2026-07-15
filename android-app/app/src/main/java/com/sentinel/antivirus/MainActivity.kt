@@ -36,6 +36,7 @@ import com.sentinel.antivirus.data.StorageScanner
 import com.sentinel.antivirus.data.SyncResult
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
+import com.sentinel.antivirus.service.SignatureSyncJob
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 import com.sentinel.antivirus.ui.screens.buildScreen
@@ -106,6 +107,10 @@ class MainActivity : AppCompatActivity(), Nav {
                 if (stack.size > 1) back() else finish()
             }
         })
+
+        // Keep definitions fresh without the user having to remember. Idempotent:
+        // re-registering the same job id replaces rather than duplicates it.
+        SignatureSyncJob.schedule(this)
 
         // Resume any services that were left enabled.
         if (Prefs.protectionOn) {
@@ -319,12 +324,21 @@ class MainActivity : AppCompatActivity(), Nav {
     override fun syncSignatures() {
         Toast.makeText(this, "Syncing signatures…", Toast.LENGTH_SHORT).show()
         Thread {
-            val result = Backend.fetchSignatures(this)
+            // The database must be parsed before we can say which version we
+            // hold, or we would ask for everything on every cold start.
+            SignatureDb.load(this)
+            val result = Backend.fetchSignatures(this, SignatureDb.version)
+
+            // Merge off the UI thread: a full bundle is ~13k entries.
+            val applied = (result as? SyncResult.Success)
+                ?.takeIf { !it.update.isEmpty }
+                ?.let { SignatureDb.applyUpdate(this, it.update) }
+
             runOnUiThread {
                 when (result) {
                     is SyncResult.Unreachable ->
                         Toast.makeText(this, "Sync failed — backend unreachable", Toast.LENGTH_SHORT).show()
-                    // Not a network problem: the bundle was served but its
+                    // Not a network problem: the response was served but its
                     // signature did not check out, so someone may be tampering
                     // with the connection. Say so rather than hiding it.
                     is SyncResult.Rejected ->
@@ -334,16 +348,18 @@ class MainActivity : AppCompatActivity(), Nav {
                             Toast.LENGTH_LONG
                         ).show()
                     is SyncResult.Success -> {
-                        val bundle = result.bundle
-                        if (bundle.version <= SignatureDb.version) {
-                            Prefs.lastSignatureSync = System.currentTimeMillis()
-                            Toast.makeText(this, "Signatures already up to date (v${SignatureDb.version})", Toast.LENGTH_SHORT).show()
-                        } else {
-                            SignatureDb.applyUpdate(this, bundle)
-                            Prefs.lastSignatureSync = System.currentTimeMillis()
-                            Toast.makeText(this, "Signature database updated to v${bundle.version}", Toast.LENGTH_SHORT).show()
-                            render()
+                        Prefs.lastSignatureSync = System.currentTimeMillis()
+                        val u = result.update
+                        val message = when {
+                            applied == null ->
+                                "Signatures already up to date (v${SignatureDb.version})"
+                            u.full ->
+                                "Signature database replaced — v${u.version}, $applied definitions"
+                            else ->
+                                "Updated to v${u.version} · +${u.added.size} new, −${u.removed.size} removed"
                         }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        if (applied != null) render()
                     }
                 }
             }

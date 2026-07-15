@@ -13,6 +13,7 @@ from app.domain.models import (
     DeviceStatus,
     Signature,
     SignatureBundle,
+    SignatureDelta,
 )
 
 SCHEMA = """
@@ -21,7 +22,17 @@ CREATE TABLE IF NOT EXISTS signatures (
     md5 TEXT NOT NULL,
     name TEXT NOT NULL,
     category TEXT NOT NULL,
-    severity TEXT NOT NULL
+    severity TEXT NOT NULL,
+    -- Bundle version this row entered (or last changed in). Deltas are
+    -- "everything with first_seen_version > the device's version".
+    first_seen_version INTEGER NOT NULL DEFAULT 0
+);
+
+-- Tombstones. A delta must be able to say "drop this hash", which is
+-- impossible if deleted rows simply vanish.
+CREATE TABLE IF NOT EXISTS removed_signatures (
+    sha256 TEXT PRIMARY KEY,
+    removed_in_version INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS bundle_meta (
@@ -44,6 +55,17 @@ CREATE TABLE IF NOT EXISTS detections (
 );
 """
 
+# Created after _migrate_existing_tables, not with the tables above: on a
+# database that predates first_seen_version, CREATE TABLE IF NOT EXISTS leaves
+# the old table untouched, so indexing that column would fail before the
+# migration ever gets a chance to add it.
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_signatures_first_seen
+    ON signatures (first_seen_version);
+CREATE INDEX IF NOT EXISTS idx_removed_version
+    ON removed_signatures (removed_in_version);
+"""
+
 
 class SQLiteStore:
     def __init__(self, db_path: Path, signatures_json: Path) -> None:
@@ -64,6 +86,7 @@ class SQLiteStore:
         with self._connect() as conn:
             conn.executescript(SCHEMA)
             self._migrate_existing_tables(conn)
+            conn.executescript(INDEXES)
             self._load_signature_bundle(conn)
 
     def get_bundle(self) -> SignatureBundle:
@@ -87,6 +110,49 @@ class SQLiteStore:
                     for row in rows
                 ],
             )
+
+    def get_delta(self, since: int) -> SignatureDelta:
+        """What changed between bundle version [since] and the current one.
+
+        Falls back to a full bundle when a delta cannot be trusted: an unknown
+        or future `since`, or a device older than the history we hold. Sending
+        too much is wasteful; sending too little would leave a device silently
+        missing signatures, so this errs toward the former.
+        """
+        with self._connect() as conn:
+            version_row = conn.execute(
+                "SELECT version FROM bundle_meta WHERE id = 1"
+            ).fetchone()
+            current = version_row["version"] if version_row else 0
+
+            if since < 1 or since > current:
+                bundle = self.get_bundle()
+                return SignatureDelta(
+                    version=bundle.version, added=bundle.signatures, removed=[], full=True
+                )
+
+            added = [
+                Signature(
+                    md5=r["md5"],
+                    sha256=r["sha256"],
+                    name=r["name"],
+                    category=r["category"],
+                    severity=r["severity"],
+                )
+                for r in conn.execute(
+                    "SELECT md5, sha256, name, category, severity FROM signatures "
+                    "WHERE first_seen_version > ? ORDER BY name",
+                    (since,),
+                ).fetchall()
+            ]
+            removed = [
+                r["sha256"]
+                for r in conn.execute(
+                    "SELECT sha256 FROM removed_signatures WHERE removed_in_version > ?",
+                    (since,),
+                ).fetchall()
+            ]
+            return SignatureDelta(version=current, added=added, removed=removed, full=False)
 
     def add(self, detection: Detection) -> int:
         with self._connect() as conn:
@@ -174,6 +240,19 @@ class SQLiteStore:
         signature_columns = self._columns(conn, "signatures")
         if signature_columns and "md5" not in signature_columns:
             conn.execute("ALTER TABLE signatures ADD COLUMN md5 TEXT NOT NULL DEFAULT ''")
+        if signature_columns and "first_seen_version" not in signature_columns:
+            # Existing rows have no history. Stamp them with the version already
+            # on disk: a device on that version correctly gets nothing, and an
+            # older device correctly gets everything. The first delta after this
+            # migration is a full resend, and every one after it is small.
+            conn.execute(
+                "ALTER TABLE signatures ADD COLUMN first_seen_version INTEGER NOT NULL DEFAULT 0"
+            )
+            row = conn.execute("SELECT version FROM bundle_meta WHERE id = 1").fetchone()
+            conn.execute(
+                "UPDATE signatures SET first_seen_version = ?",
+                (row["version"] if row else 0,),
+            )
 
         detection_columns = self._columns(conn, "detections")
         if detection_columns and "md5" not in detection_columns:
@@ -191,25 +270,82 @@ class SQLiteStore:
         return {row["name"] for row in rows}
 
     def _load_signature_bundle(self, conn: sqlite3.Connection) -> None:
+        """Reconcile the on-disk bundle into the table, recording what changed.
+
+        Deliberately not a DELETE-then-INSERT: that would lose the history a
+        delta is computed from, and would make every row look new on every
+        restart, so every device would re-download the whole bundle forever.
+        """
         if not self._signatures_json.exists():
             return
 
         bundle = json.loads(self._signatures_json.read_text(encoding="utf-8"))
+        version = int(bundle["version"])
         row = conn.execute("SELECT version FROM bundle_meta WHERE id = 1").fetchone()
-        if row is not None and row["version"] == bundle["version"]:
+        if row is not None and row["version"] == version:
             return
 
-        conn.execute("DELETE FROM signatures")
+        incoming = {s["sha256"].lower(): s for s in bundle["signatures"]}
+        existing = {
+            r["sha256"]: r
+            for r in conn.execute(
+                "SELECT sha256, md5, name, category, severity FROM signatures"
+            ).fetchall()
+        }
+
+        # Changed metadata counts as new: the device is holding a stale label
+        # and must be told, or it would keep showing the old severity forever.
+        touched = [
+            s
+            for sha, s in incoming.items()
+            if sha not in existing or _metadata_differs(existing[sha], s)
+        ]
+        removed = [sha for sha in existing if sha not in incoming]
+
         conn.executemany(
-            "INSERT INTO signatures (sha256, md5, name, category, severity) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO signatures (sha256, md5, name, category, severity, first_seen_version) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(sha256) DO UPDATE SET "
+            "md5 = excluded.md5, name = excluded.name, category = excluded.category, "
+            "severity = excluded.severity, first_seen_version = excluded.first_seen_version",
             [
-                (s["sha256"], s["md5"], s["name"], s["category"], s["severity"])
-                for s in bundle["signatures"]
+                (s["sha256"].lower(), s["md5"], s["name"], s["category"], s["severity"], version)
+                for s in touched
             ],
         )
+
+        if removed:
+            conn.executemany("DELETE FROM signatures WHERE sha256 = ?", [(s,) for s in removed])
+            conn.executemany(
+                "INSERT INTO removed_signatures (sha256, removed_in_version) VALUES (?, ?) "
+                "ON CONFLICT(sha256) DO UPDATE SET removed_in_version = excluded.removed_in_version",
+                [(s, version) for s in removed],
+            )
+
+        # A hash that comes back must lose its tombstone, or a device that
+        # applies both lists in the wrong order would drop a live signature.
+        conn.executemany(
+            "DELETE FROM removed_signatures WHERE sha256 = ?",
+            [(sha,) for sha in incoming],
+        )
+
         conn.execute(
             "INSERT INTO bundle_meta (id, version) VALUES (1, ?) "
             "ON CONFLICT(id) DO UPDATE SET version = excluded.version",
-            (bundle["version"],),
+            (version,),
         )
+
+
+def _metadata_differs(existing: sqlite3.Row, incoming: dict) -> bool:
+    """True when a stored signature's labels no longer match the bundle.
+
+    The hash is the identity, so a changed name/severity is not a new
+    signature — but a device holding the old label would keep showing it, so
+    the row still has to ride the next delta.
+    """
+    return (
+        existing["md5"] != incoming["md5"]
+        or existing["name"] != incoming["name"]
+        or existing["category"] != incoming["category"]
+        or existing["severity"] != incoming["severity"]
+    )

@@ -6,8 +6,20 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A signature bundle fetched from the backend, kept with its raw JSON for persistence. */
-data class FetchedBundle(val version: Int, val entries: List<Signature>, val rawJson: String)
+/**
+ * A signature update from the backend.
+ *
+ * [full] means [added] is the entire database and replaces what we hold;
+ * otherwise it is a delta to merge — apply [removed] then [added].
+ */
+data class SignatureUpdate(
+    val version: Int,
+    val added: List<Signature>,
+    val removed: List<String>,
+    val full: Boolean
+) {
+    val isEmpty: Boolean get() = added.isEmpty() && removed.isEmpty()
+}
 
 /**
  * Outcome of a signature sync. [Rejected] is deliberately distinct from
@@ -16,7 +28,7 @@ data class FetchedBundle(val version: Int, val entries: List<Signature>, val raw
  * from the user.
  */
 sealed interface SyncResult {
-    data class Success(val bundle: FetchedBundle) : SyncResult
+    data class Success(val update: SignatureUpdate) : SyncResult
     data object Unreachable : SyncResult
     data object Rejected : SyncResult
 }
@@ -34,13 +46,36 @@ object Backend {
     private const val TIMEOUT_MS = 5000
     private const val SIGNATURE_HEADER = "X-Signature"
 
+    /** Loopback hosts the debug network-security config exempts from HTTPS. */
+    private val DEV_HOSTS = setOf("10.0.2.2", "localhost", "127.0.0.1")
+
     /**
-     * Fetch the current bundle, rejecting it unless the backend's signature
-     * checks out against the public key in the APK. See [BundleVerifier].
+     * True when the platform will refuse [url] for being plaintext.
+     *
+     * Mirrors `res/xml/network_security_config.xml`. Without this the app would
+     * just report "backend unreachable" and the user would have no idea the
+     * connection was blocked on purpose.
      */
-    fun fetchSignatures(ctx: Context): SyncResult {
+    fun isCleartextBlocked(url: String): Boolean {
+        val trimmed = url.trim().lowercase()
+        if (!trimmed.startsWith("http://")) return false
+        val host = trimmed.removePrefix("http://").substringBefore('/').substringBefore(':')
+        return host !in DEV_HOSTS
+    }
+
+    /**
+     * Fetch signature changes since [sinceVersion], rejecting the response
+     * unless the backend's signature checks out against the public key in the
+     * APK. See [BundleVerifier].
+     *
+     * Asks for a delta rather than the whole database: re-downloading ~2.5 MB
+     * to learn about a handful of new hashes is what the brief's "incremental
+     * update" exists to avoid. The backend still answers with a full bundle
+     * when it cannot compute a delta, and says so via `mode`.
+     */
+    fun fetchSignatures(ctx: Context, sinceVersion: Int): SyncResult {
         val (body, signatureB64) = try {
-            val conn = open("GET", "${Prefs.backendUrl}/signatures")
+            val conn = open("GET", "${Prefs.backendUrl}/signatures?since=$sinceVersion")
             // Read the exact bytes on the wire: those are what was signed, and
             // decoding to a String first would risk verifying something else.
             val bytes = conn.inputStream.use { it.readBytes() }
@@ -51,32 +86,52 @@ object Backend {
             return SyncResult.Unreachable
         }
 
+        // A forged delta is as dangerous as a forged bundle: dropping one hash
+        // is enough to blind the scanner to it. Verify before parsing.
         if (!BundleVerifier.verify(ctx, body, signatureB64)) return SyncResult.Rejected
 
-        val bundle = parse(body.toString(Charsets.UTF_8)) ?: return SyncResult.Unreachable
-        return SyncResult.Success(bundle)
+        val update = parse(body.toString(Charsets.UTF_8)) ?: return SyncResult.Unreachable
+        return SyncResult.Success(update)
     }
 
-    private fun parse(body: String): FetchedBundle? = try {
+    /** Handles both shapes: {version, signatures[]} and {version, mode, added[], removed[]}. */
+    private fun parse(body: String): SignatureUpdate? = try {
         val root = JSONObject(body)
-        val list = root.getJSONArray("signatures")
-        val entries = buildList {
-            for (i in 0 until list.length()) {
-                val s = list.getJSONObject(i)
-                add(
-                    Signature(
-                        md5 = s.getString("md5").lowercase(),
-                        sha256 = s.getString("sha256").lowercase(),
-                        name = s.getString("name"),
-                        category = s.getString("category"),
-                        severity = s.getString("severity")
-                    )
-                )
+        val version = root.getInt("version")
+
+        if (root.has("signatures")) {
+            // Full bundle (no `since` was sent, or an older backend).
+            val entries = signatures(root.getJSONArray("signatures"))
+            if (entries.isEmpty()) null
+            else SignatureUpdate(version, entries, emptyList(), full = true)
+        } else {
+            val full = root.optString("mode") == "full"
+            val added = signatures(root.getJSONArray("added"))
+            val removedArr = root.getJSONArray("removed")
+            val removed = buildList {
+                for (i in 0 until removedArr.length()) add(removedArr.getString(i).lowercase())
             }
+            // A full response with nothing in it would wipe the database.
+            if (full && added.isEmpty()) null
+            else SignatureUpdate(version, added, removed, full)
         }
-        if (entries.isEmpty()) null else FetchedBundle(root.getInt("version"), entries, body)
     } catch (_: Exception) {
         null
+    }
+
+    private fun signatures(list: org.json.JSONArray): List<Signature> = buildList {
+        for (i in 0 until list.length()) {
+            val s = list.getJSONObject(i)
+            add(
+                Signature(
+                    md5 = s.getString("md5").lowercase(),
+                    sha256 = s.getString("sha256").lowercase(),
+                    name = s.getString("name"),
+                    category = s.getString("category"),
+                    severity = s.getString("severity")
+                )
+            )
+        }
     }
 
     /**

@@ -23,6 +23,25 @@ class SignatureBundle:
 
 
 @dataclass(frozen=True)
+class SignatureDelta:
+    """The change between a device's bundle version and the current one.
+
+    Sending the whole ~2.5 MB bundle to add a handful of hashes is the waste
+    the brief's "daily incremental update" is meant to avoid.
+
+    [full] is True when a delta could not be computed — the device is on an
+    unknown version, or predates the history we track — and [added] therefore
+    carries the entire current bundle rather than a difference. The device
+    replaces rather than merges in that case.
+    """
+
+    version: int
+    added: list[Signature]
+    removed: list[str]
+    full: bool = False
+
+
+@dataclass(frozen=True)
 class Detection:
     device_id: str
     md5: str | None

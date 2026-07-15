@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import Detection, DetectionRecord, DeviceStatus, SignatureBundle
+from app.domain.models import (
+    Detection,
+    DetectionRecord,
+    DeviceStatus,
+    SignatureBundle,
+    SignatureDelta,
+)
 
 
 class SignatureRepository(Protocol):
@@ -11,6 +17,9 @@ class SignatureRepository(Protocol):
 
     def get_bundle(self) -> SignatureBundle:
         """Return the current signature bundle."""
+
+    def get_delta(self, since: int) -> SignatureDelta:
+        """Return changes since a bundle version, or a full bundle if unknown."""
 
 
 class DetectionRepository(Protocol):
