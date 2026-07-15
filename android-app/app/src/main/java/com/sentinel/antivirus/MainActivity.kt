@@ -20,8 +20,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import android.widget.Toast
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.ApkScanState
+import com.sentinel.antivirus.data.ApkScanner
+import com.sentinel.antivirus.data.AppCatalog
+import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
 import com.sentinel.antivirus.ui.Nav
@@ -40,12 +45,19 @@ class MainActivity : AppCompatActivity(), Nav {
     private val notifPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* status reflected by system */ }
 
+    private val apkPickLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) scanPickedFile(uri)
+        }
+
     private data class NavTab(val root: View, val icon: ImageView, val label: TextView)
     private val tabs = mutableListOf<NavTab>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        SignatureDb.load(this)
+        AppCatalog.load(this)
         ui = Ui(this)
 
         val root = LinearLayout(this).apply {
@@ -151,6 +163,29 @@ class MainActivity : AppCompatActivity(), Nav {
         Prefs.shieldOn = true
         FloatingShieldService.start(this)
         render()
+    }
+
+    // ---- APK scanning ------------------------------------------------------
+    override fun pickApkForScan() {
+        apkPickLauncher.launch("*/*")
+    }
+
+    private fun scanPickedFile(uri: android.net.Uri) {
+        Thread {
+            val result = try {
+                ApkScanner.scan(this, uri)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (result == null) {
+                    Toast.makeText(this, "Could not read the selected file", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                ApkScanState.result = result
+                if (stack.lastOrNull() is Screen.Apk) render() else go(Screen.Apk)
+            }
+        }.start()
     }
 
     // ---- permissions -----------------------------------------------------

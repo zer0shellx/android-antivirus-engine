@@ -25,7 +25,7 @@ object RiskEngine {
 
     /** All apps with scores populated, highest risk first. */
     fun computed(): List<AppInfo> =
-        SampleData.apps
+        AppCatalog.apps
             .onEach { it.score = scoreOf(it) }
             .sortedByDescending { it.score }
 

@@ -10,6 +10,8 @@ import android.widget.LinearLayout
 import android.view.animation.LinearInterpolator
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.AppCatalog
+import com.sentinel.antivirus.data.DeviceScanner
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.RingView
@@ -76,23 +78,48 @@ fun scanScreen(ui: Ui, nav: Nav): View = with(ui) {
         idle.visibility = View.GONE
         startBtn.visibility = View.GONE
         running.visibility = View.VISIBLE
-        val animator = ValueAnimator.ofInt(0, 100).apply {
-            duration = 2250
-            interpolator = LinearInterpolator()
-        }
-        animator.addUpdateListener { va ->
-            val p = va.animatedValue as Int
-            ringView.progress = p.toFloat()
-            pctText.text = "$p%"
-            val idx = minOf(comp.size - 1, (p / 100f * comp.size).toInt())
-            statusText.text = "Analyzing ${comp[idx].pkg}"
-            if (p >= 100) {
-                statusText.text = "Scan complete"
-                summaryText.text = "$highRisk threats · $access accessibility apps"
-                summaryText.visibility = View.VISIBLE
+
+        if (AppCatalog.loadedFromDevice) {
+            // Real scan: hash every installed APK against the signature DB.
+            Thread {
+                val summary = DeviceScanner.run { i, total, app ->
+                    ringView.post {
+                        val p = if (total == 0) 100 else (i * 100 / total)
+                        ringView.progress = p.toFloat()
+                        pctText.text = "$p%"
+                        statusText.text = "Hashing ${app.pkg}"
+                    }
+                }
+                ringView.post {
+                    val rescored = RiskEngine.computed()
+                    ringView.progress = 100f
+                    pctText.text = "100%"
+                    statusText.text = "Scan complete · ${summary.scanned} apps hashed"
+                    summaryText.text =
+                        "${summary.matches} signature matches · ${RiskEngine.highRisk(rescored).size} high-risk apps"
+                    summaryText.visibility = View.VISIBLE
+                }
+            }.start()
+        } else {
+            // Sample-data demo mode: no real APKs on disk to hash.
+            val animator = ValueAnimator.ofInt(0, 100).apply {
+                duration = 2250
+                interpolator = LinearInterpolator()
             }
+            animator.addUpdateListener { va ->
+                val p = va.animatedValue as Int
+                ringView.progress = p.toFloat()
+                pctText.text = "$p%"
+                val idx = minOf(comp.size - 1, (p / 100f * comp.size).toInt())
+                statusText.text = "Analyzing ${comp[idx].pkg}"
+                if (p >= 100) {
+                    statusText.text = "Scan complete (demo data)"
+                    summaryText.text = "$highRisk threats · $access accessibility apps"
+                    summaryText.visibility = View.VISIBLE
+                }
+            }
+            animator.start()
         }
-        animator.start()
     }
 
     card.addView(idle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))

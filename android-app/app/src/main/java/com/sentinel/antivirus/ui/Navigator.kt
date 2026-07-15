@@ -50,4 +50,7 @@ interface Nav {
     fun isShieldOn(): Boolean
 
     fun hasPasscode(): Boolean
+
+    /** Open the system file picker, hash the chosen file against the signature DB, and show the result. */
+    fun pickApkForScan()
 }

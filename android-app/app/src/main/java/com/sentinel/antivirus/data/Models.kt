@@ -50,10 +50,17 @@ data class AppInfo(
     val iconBg: Long,
     val perms: List<String>,
     val services: List<ServiceInfo>,
-    val sig: SigMatch?
+    /** Non-null once a scan matched this app's APK hash against the signature DB. */
+    var sig: SigMatch?,
+    /** Path to the installed APK on disk; null for sample data. */
+    val srcDir: String? = null
 ) {
     /** Risk score is computed lazily by [RiskEngine]; carried here for sorted lists. */
     var score: Int = 0
+
+    /** Real SHA-256 of the APK, computed by the full-device scan. */
+    var sha256: String? = null
+
     val letter: String get() = name.take(1)
 }
 

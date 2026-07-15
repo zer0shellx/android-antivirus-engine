@@ -6,7 +6,7 @@ import android.widget.LinearLayout
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.RiskEngine
-import com.sentinel.antivirus.data.SampleData
+import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -107,7 +107,7 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     dbRow.addView(View(ctx).apply { background = circle(GR) }, LinearLayout.LayoutParams(dp(8), dp(8)))
     val dbMid = col()
     dbMid.addView(text("Signature database", 13, roboto(500), TEXT))
-    dbMid.addView(text("v${SampleData.signatureDbVersion} · ${SampleData.signatureDb.size} definitions · bundled", 11, roboto(400), MUTED).apply { }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(1) })
+    dbMid.addView(text("v${SignatureDb.version} · ${SignatureDb.entries.size} definitions · bundled", 11, roboto(400), MUTED).apply { }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(1) })
     dbRow.add(dbMid, 0, WC, weight = 1f, left = dp(12))
     dbRow.addView(text("LOCAL", 10, jb(600), GR).apply {
         background = rounded(alpha(GR, 0.14f), 6); setPadding(dp(8), dp(4), dp(8), dp(4))

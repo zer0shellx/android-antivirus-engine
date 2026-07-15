@@ -9,6 +9,7 @@ import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.AppInfo
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
+import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -178,7 +179,7 @@ private fun Ui.labeled(label: String, value: String, valueColor: Int): View {
 
 private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
     val sig = app.sig
-    val sha = RiskEngine.hashFor(app.id)
+    val sha = app.sha256
     val pillText = 0xFF07121A.toInt()
 
     if (sig == null) {
@@ -206,10 +207,15 @@ private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(
         content.addView(card, LinearLayout.LayoutParams(MP, WC))
     }
 
-    content.add(text("SHA-256 · $sha", 11, jb(400), FAINT), MP, WC, top = dp(12))
     content.add(
         text(
-            "Checked against local signature database v${SampleData.signatureDbVersion} · ${SampleData.signatureDb.size} definitions.",
+            if (sha != null) "SHA-256 · $sha" else "SHA-256 not computed yet — run a full scan.",
+            11, jb(400), FAINT
+        ), MP, WC, top = dp(12)
+    )
+    content.add(
+        text(
+            "Checked against local signature database v${SignatureDb.version} · ${SignatureDb.entries.size} definitions.",
             11, roboto(400), MUTED, lineHeightMul = 1.4f
         ), MP, WC, top = dp(8), bottom = dp(8)
     )
