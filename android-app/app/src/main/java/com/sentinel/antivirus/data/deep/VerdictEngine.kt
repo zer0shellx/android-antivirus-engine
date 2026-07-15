@@ -1,0 +1,119 @@
+package com.sentinel.antivirus.data.deep
+
+import com.sentinel.antivirus.data.SigMatch
+
+/**
+ * The single answer the scanner gives about an app.
+ *
+ * Ordered by severity. [UNKNOWN] exists so a scan that could not run has
+ * somewhere to go other than [CLEAN] — an app we failed to read is not an app we
+ * cleared, and collapsing those two is how an antivirus ends up lying.
+ */
+enum class Verdict {
+    /** The scan could not complete. Nothing was established. */
+    UNKNOWN,
+
+    /** Checked, nothing of concern. */
+    CLEAN,
+
+    /** Some risky traits, not enough to accuse it. */
+    SUSPICIOUS,
+
+    /** Multiple strong indicators. Recommend removal. */
+    HIGH_RISK,
+
+    /** Hash matched a known threat. This is a fact, not an opinion. */
+    MALICIOUS
+}
+
+/** A verdict, its score, and the human-readable reasons behind it. */
+data class ScanVerdict(
+    val verdict: Verdict,
+    val score: Int,
+    val reasons: List<String>,
+    val signature: SigMatch? = null,
+    val hits: List<RuleHit> = emptyList()
+) {
+    val isThreat: Boolean get() = verdict == Verdict.MALICIOUS || verdict == Verdict.HIGH_RISK
+}
+
+/**
+ * Fuses every source of evidence into one verdict.
+ *
+ * Without this each scanner returns its own answer and the user is left to
+ * reconcile them — "hash: no match" beside "risk: 68" is two facts and no
+ * decision. Fusion is what turns evidence into an answer.
+ *
+ * The ordering rule matters more than the arithmetic: a signature match is a
+ * *fact* about identity and outranks every heuristic, which are *guesses* about
+ * behaviour. Summing them together would let a confirmed detection be diluted by
+ * an app looking otherwise ordinary.
+ */
+object VerdictEngine {
+
+    const val HIGH_RISK_SCORE = 70
+    const val SUSPICIOUS_SCORE = 30
+
+    fun decide(
+        signature: SigMatch?,
+        hits: List<RuleHit>,
+        scanCompleted: Boolean,
+        deepCompleted: Boolean
+    ): ScanVerdict {
+        // 1. A known hash ends the discussion.
+        if (signature != null) {
+            return ScanVerdict(
+                verdict = Verdict.MALICIOUS,
+                score = 100,
+                reasons = listOf("File hash matches known threat: ${signature.name} (${signature.category})"),
+                signature = signature,
+                hits = hits
+            )
+        }
+
+        // 2. No hash, and we never actually read the file: say so.
+        if (!scanCompleted) {
+            return ScanVerdict(
+                verdict = Verdict.UNKNOWN,
+                score = 0,
+                reasons = listOf("Scan could not complete — this app has NOT been checked")
+            )
+        }
+
+        val score = hits.sumOf { it.rule.score }.coerceAtMost(99) // never 100: that is reserved for a hash match
+        val reasons = hits.map { hit ->
+            buildString {
+                append(hit.rule.name)
+                if (hit.matchedStrings.isNotEmpty()) {
+                    append(" (")
+                    append(hit.matchedStrings.joinToString(", ") { it.take(48) })
+                    append(")")
+                }
+            }
+        }.toMutableList()
+
+        // 3. Heuristics only. Be explicit that a clean result from a shallow scan
+        //    is a weaker claim than one from a full analysis.
+        if (!deepCompleted && score < SUSPICIOUS_SCORE) {
+            return ScanVerdict(
+                verdict = Verdict.CLEAN,
+                score = score,
+                reasons = listOf("No signature match; no risky behaviour in the manifest") +
+                    "Code was not analysed — signature and manifest checks only",
+                hits = hits
+            )
+        }
+
+        val verdict = when {
+            score >= HIGH_RISK_SCORE -> Verdict.HIGH_RISK
+            score >= SUSPICIOUS_SCORE -> Verdict.SUSPICIOUS
+            else -> Verdict.CLEAN
+        }
+
+        if (verdict == Verdict.CLEAN && reasons.isEmpty()) {
+            reasons += "No signature match; no rules triggered"
+        }
+
+        return ScanVerdict(verdict = verdict, score = score, reasons = reasons, hits = hits)
+    }
+}

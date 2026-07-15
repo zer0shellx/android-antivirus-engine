@@ -1,0 +1,127 @@
+package com.sentinel.antivirus.data.deep
+
+import android.content.Context
+import com.sentinel.antivirus.data.AppInfo
+import com.sentinel.antivirus.data.Hashing
+import com.sentinel.antivirus.data.SignatureDb
+import java.io.File
+
+/** How far analysis went. Shown to the user, because it qualifies the verdict. */
+enum class ScanDepth {
+    /** Hash + signature lookup + manifest facts. Milliseconds. */
+    FAST,
+
+    /** The APK was opened and its code inspected. Seconds. */
+    DEEP,
+
+    /** Answered from an earlier identical scan. */
+    CACHED
+}
+
+data class ScanOutcome(
+    val verdict: ScanVerdict,
+    val depth: ScanDepth,
+    val sha256: String?,
+    val durationMs: Long
+)
+
+/**
+ * Decides how much work each app deserves.
+ *
+ * Deep scanning every app on every scan would be honest and unusable: opening
+ * and parsing every APK on a phone costs seconds each and burns the battery
+ * budget the brief grades us on. Deep scanning nothing means we only ever catch
+ * malware someone else already catalogued.
+ *
+ * So: everything gets a fast pass, and only what the fast pass cannot dismiss
+ * gets opened up.
+ *
+ * ```
+ * hash -> known bad?           -> MALICIOUS, stop
+ *      -> unchanged since last -> cached verdict, stop
+ *      -> manifest looks risky -> DEEP scan
+ *      -> otherwise            -> CLEAN (signature + manifest only)
+ * ```
+ */
+object ScanOrchestrator {
+
+    /**
+     * Manifest-level score that earns a deep scan. Deliberately below
+     * SUSPICIOUS: the point is to look closer at apps we are *unsure* about, not
+     * only at ones already condemned.
+     */
+    private const val DEEP_SCAN_TRIGGER = 15
+
+    fun scan(ctx: Context, app: AppInfo, force: Boolean = false): ScanOutcome {
+        val started = System.currentTimeMillis()
+        SignatureDb.load(ctx)
+        RuleDb.load(ctx)
+
+        val path = app.srcDir
+            ?: return ScanOutcome(
+                VerdictEngine.decide(null, emptyList(), scanCompleted = false, deepCompleted = false),
+                ScanDepth.FAST, null, System.currentTimeMillis() - started
+            )
+
+        val hashes = try {
+            Hashing.hash(File(path))
+        } catch (_: Exception) {
+            // Unreadable APK. UNKNOWN, never CLEAN.
+            return ScanOutcome(
+                VerdictEngine.decide(null, emptyList(), scanCompleted = false, deepCompleted = false),
+                ScanDepth.FAST, null, System.currentTimeMillis() - started
+            )
+        }
+
+        // 1. Known hash: nothing else can change the answer.
+        val signature = SignatureDb.match(hashes.md5, hashes.sha256)
+        if (signature != null) {
+            val verdict = VerdictEngine.decide(signature, emptyList(), scanCompleted = true, deepCompleted = false)
+            ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
+            return ScanOutcome(verdict, ScanDepth.FAST, hashes.sha256, System.currentTimeMillis() - started)
+        }
+
+        // 2. Same bytes, same rules as last time: the answer cannot have changed.
+        if (!force) {
+            ScanCache.get(ctx, app.pkg, hashes.sha256, RuleDb.version)?.let { cached ->
+                return ScanOutcome(cached, ScanDepth.CACHED, hashes.sha256, System.currentTimeMillis() - started)
+            }
+        }
+
+        // 3. Manifest facts are free -- we already collected them at startup.
+        val manifest = manifestEvidence(app, deepComplete = false)
+        val manifestHits = RuleEngine.evaluate(manifest, RuleDb.rules)
+        val manifestScore = manifestHits.sumOf { it.rule.score }
+
+        // 4. Nothing interesting? Do not spend seconds opening the APK.
+        if (manifestScore < DEEP_SCAN_TRIGGER) {
+            val verdict = VerdictEngine.decide(null, manifestHits, scanCompleted = true, deepCompleted = false)
+            ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
+            return ScanOutcome(verdict, ScanDepth.FAST, hashes.sha256, System.currentTimeMillis() - started)
+        }
+
+        // 5. Worth a proper look: open it up.
+        val deep = ApkInspector.inspect(File(path))
+        val full = manifestEvidence(app, deepComplete = deep.complete).copy(
+            strings = deep.strings,
+            nativeLibCount = deep.nativeLibs.size,
+            maxEntropy = deep.maxEntropy,
+            deepComplete = deep.complete
+        )
+        val hits = RuleEngine.evaluate(full, RuleDb.rules)
+        val verdict = VerdictEngine.decide(null, hits, scanCompleted = true, deepCompleted = deep.complete)
+
+        // Only cache a complete analysis. Caching a failed deep scan would make
+        // the failure permanent until the app changed.
+        if (deep.complete) ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
+
+        return ScanOutcome(verdict, ScanDepth.DEEP, hashes.sha256, System.currentTimeMillis() - started)
+    }
+
+    private fun manifestEvidence(app: AppInfo, deepComplete: Boolean) = ScanEvidence(
+        permissions = app.perms.toSet(),
+        installerUnknown = app.installer == "Unknown source",
+        hasUnprotectedExported = app.services.any { it.flag },
+        deepComplete = deepComplete
+    )
+}

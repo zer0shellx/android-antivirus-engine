@@ -1,0 +1,138 @@
+package com.sentinel.antivirus.data.deep
+
+import java.io.File
+import java.util.zip.ZipFile
+import kotlin.math.ln
+import kotlin.math.min
+
+/**
+ * Everything the deep scan learned by opening an APK.
+ *
+ * This is evidence, not a verdict. Nothing here says "malicious" — it says what
+ * is *in* the file. Judging is [com.sentinel.antivirus.data.deep.RuleEngine]'s
+ * job, and keeping the two apart is what lets rules change without touching the
+ * parser.
+ */
+data class DeepEvidence(
+    /** Class/method names, URLs, and literals from every dex in the archive. */
+    val strings: Set<String>,
+    /** Names of native libraries under lib/ (.so files). Code we cannot inspect. */
+    val nativeLibs: List<String>,
+    /** Highest Shannon entropy of any single entry, 0..8 bits/byte. */
+    val maxEntropy: Double,
+    /** Entry with that entropy — usually where a packed payload hides. */
+    val highestEntropyEntry: String?,
+    val dexCount: Int,
+    val entryCount: Int,
+    /** False when the APK could not be opened or held no readable DEX. */
+    val complete: Boolean
+) {
+    companion object {
+        /** Nothing was learned. Callers must treat this as unknown, not clean. */
+        val FAILED = DeepEvidence(emptySet(), emptyList(), 0.0, null, 0, 0, complete = false)
+    }
+}
+
+/**
+ * Opens an APK and collects evidence for the deep scan.
+ *
+ * An APK is a ZIP, so this needs only `java.util.zip` — no dependency, and it
+ * works on a file the user picked as well as an installed app's APK.
+ *
+ * Every limit here exists because this parses hostile input. A malformed or
+ * deliberately hostile archive (a zip bomb, a 2 GB dex, 100k entries) must make
+ * the scan give up, not take the app down with it.
+ */
+object ApkInspector {
+
+    private const val MAX_ENTRIES = 5_000
+    private const val MAX_DEX_BYTES = 64 * 1024 * 1024
+    private const val MAX_DEX_FILES = 16
+    private const val ENTROPY_SAMPLE = 1024 * 1024
+
+    fun inspect(apk: File): DeepEvidence = try {
+        ZipFile(apk).use { zip -> collect(zip) }
+    } catch (_: Exception) {
+        // Not a zip, truncated, or unreadable. We learned nothing.
+        DeepEvidence.FAILED
+    }
+
+    private fun collect(zip: ZipFile): DeepEvidence {
+        val strings = LinkedHashSet<String>()
+        val nativeLibs = mutableListOf<String>()
+        var maxEntropy = 0.0
+        var entropyEntry: String? = null
+        var dexCount = 0
+        var entryCount = 0
+        var sawDex = false
+
+        val entries = zip.entries()
+        while (entries.hasMoreElements() && entryCount < MAX_ENTRIES) {
+            val entry = entries.nextElement()
+            entryCount++
+            if (entry.isDirectory) continue
+            val name = entry.name
+
+            when {
+                name.startsWith("classes") && name.endsWith(".dex") -> {
+                    if (dexCount >= MAX_DEX_FILES) continue
+                    if (entry.size > MAX_DEX_BYTES) continue
+                    dexCount++
+                    val bytes = runCatching { zip.getInputStream(entry).use { it.readBytes() } }
+                        .getOrNull() ?: continue
+                    val extracted = DexStrings.extract(bytes)
+                    if (extracted.isNotEmpty()) sawDex = true
+                    strings.addAll(extracted)
+                }
+
+                name.startsWith("lib/") && name.endsWith(".so") -> {
+                    nativeLibs.add(name.substringAfterLast('/'))
+                }
+            }
+
+            // Packers and encrypted payloads look like noise. Compressed data
+            // does too, so this is a hint to weigh, never a verdict on its own.
+            if (entry.size in 4_096..ENTROPY_SAMPLE.toLong()) {
+                val e = runCatching {
+                    zip.getInputStream(entry).use { entropyOf(it.readBytes()) }
+                }.getOrDefault(0.0)
+                if (e > maxEntropy) {
+                    maxEntropy = e
+                    entropyEntry = name
+                }
+            }
+        }
+
+        return DeepEvidence(
+            strings = strings,
+            nativeLibs = nativeLibs,
+            maxEntropy = maxEntropy,
+            highestEntropyEntry = entropyEntry,
+            dexCount = dexCount,
+            entryCount = entryCount,
+            complete = sawDex
+        )
+    }
+
+    /**
+     * Shannon entropy in bits per byte, 0..8.
+     *
+     * Plain text and code sit around 4-6. Encrypted or compressed data pushes
+     * toward 8, because every byte value becomes equally likely. A dropper
+     * hiding a payload in `assets/` shows up here.
+     */
+    fun entropyOf(bytes: ByteArray): Double {
+        if (bytes.isEmpty()) return 0.0
+        val counts = IntArray(256)
+        val n = min(bytes.size, ENTROPY_SAMPLE)
+        for (i in 0 until n) counts[bytes[i].toInt() and 0xFF]++
+
+        var entropy = 0.0
+        for (c in counts) {
+            if (c == 0) continue
+            val p = c.toDouble() / n
+            entropy -= p * (ln(p) / ln(2.0))
+        }
+        return entropy
+    }
+}

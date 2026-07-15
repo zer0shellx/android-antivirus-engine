@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "SMS_INTERCEPTION",
+      "name": "SMS interception with hidden delivery",
+      "category": "trojan",
+      "severity": "high",
+      "score": 45,
+      "description": "Reads incoming SMS and can send messages programmatically. Together with a background receiver this is the standard shape of an OTP/banking stealer: the one-time code arrives and leaves without ever reaching the user.\n",
+      "permissions_all": [
+        "SMS"
+      ],
+      "strings_any": [
+        "sendTextMessage",
+        "SmsManager",
+        "android.provider.Telephony.SMS_RECEIVED"
+      ]
+    },
+    {
+      "id": "ACCESSIBILITY_ABUSE",
+      "name": "Accessibility service used for input control",
+      "category": "spyware",
+      "severity": "high",
+      "score": 40,
+      "description": "Declares an accessibility service and references gesture or window inspection APIs. Legitimate for assistive tools; for anything else it is full read-and-control of every screen the user sees, including banking apps.\n",
+      "permissions_all": [
+        "Accessibility"
+      ],
+      "strings_any": [
+        "performGlobalAction",
+        "dispatchGesture",
+        "AccessibilityNodeInfo",
+        "onAccessibilityEvent"
+      ]
+    },
+    {
+      "id": "OVERLAY_PHISHING",
+      "name": "Screen overlay combined with input capture",
+      "category": "trojan",
+      "severity": "high",
+      "score": 40,
+      "description": "Can draw over other apps and reads accessibility events. This is how a fake login screen is placed on top of a real banking app while the keystrokes are harvested underneath.\n",
+      "permissions_all": [
+        "Overlay",
+        "Accessibility"
+      ],
+      "strings_any": [
+        "TYPE_APPLICATION_OVERLAY",
+        "addView",
+        "WindowManager"
+      ]
+    },
+    {
+      "id": "DYNAMIC_CODE_LOADING",
+      "name": "Loads code at runtime",
+      "category": "trojan",
+      "severity": "high",
+      "score": 35,
+      "description": "Uses a class loader to run code that is not in the installed APK. This defeats hash-based detection entirely: the scanned file is harmless and the payload arrives afterwards, so nothing we fingerprinted is what runs.\n",
+      "strings_any": [
+        "DexClassLoader",
+        "PathClassLoader",
+        "InMemoryDexClassLoader",
+        "dalvik.system.DexFile"
+      ]
+    },
+    {
+      "id": "SIDELOADED_DYNAMIC_LOADER",
+      "name": "Sideloaded app that loads remote code",
+      "category": "trojan",
+      "severity": "high",
+      "score": 30,
+      "description": "Installed from outside a store *and* able to fetch and execute new code. Neither is damning alone; together there is no review step and no fixed payload, which is precisely how droppers are shipped.\n",
+      "installer_unknown": true,
+      "strings_any": [
+        "DexClassLoader",
+        "InMemoryDexClassLoader"
+      ]
+    },
+    {
+      "id": "ROOT_DETECTION_OR_ABUSE",
+      "name": "Probes for root access",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 25,
+      "description": "Looks for su binaries or root management packages. Malware checks for root to escalate; it is also how it decides whether it is being analysed.\n",
+      "strings_any": [
+        "/system/xbin/su",
+        "/system/bin/su",
+        "Superuser.apk",
+        "eu.chainfire.supersu",
+        "RootTools"
+      ]
+    },
+    {
+      "id": "PACKED_PAYLOAD",
+      "name": "High-entropy payload bundled in the APK",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 25,
+      "description": "Contains a file whose bytes are statistically indistinguishable from random data -- the signature of encryption or packing. Legitimate compressed media can look like this too, so this only matters alongside other indicators.\n",
+      "entropy_above": 7.8
+    },
+    {
+      "id": "NATIVE_PLUS_LOADER",
+      "name": "Native libraries with runtime code loading",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 25,
+      "description": "Ships native .so code and loads classes dynamically. Native code is opaque to this scanner, and pairing it with a loader is a common way to keep the real logic out of reach of static analysis.\n",
+      "native_libs_min": 1,
+      "strings_any": [
+        "DexClassLoader",
+        "System.loadLibrary"
+      ]
+    },
+    {
+      "id": "DEVICE_ADMIN_PERSISTENCE",
+      "name": "Requests device administrator rights",
+      "category": "trojan",
+      "severity": "high",
+      "score": 30,
+      "description": "Device admin makes an app difficult to uninstall and lets it lock or wipe the device. Outside enterprise management, this is a persistence and extortion mechanism.\n",
+      "strings_any": [
+        "android.app.action.ADD_DEVICE_ADMIN",
+        "DeviceAdminReceiver",
+        "lockNow",
+        "resetPassword"
+      ]
+    },
+    {
+      "id": "PREMIUM_SMS_ABUSE",
+      "name": "Silent premium SMS",
+      "category": "trojan",
+      "severity": "high",
+      "score": 35,
+      "description": "Sends SMS while suppressing the sent/delivered notifications. Silencing the confirmation has no legitimate purpose -- it exists so the user does not notice the charges.\n",
+      "permissions_all": [
+        "SMS"
+      ],
+      "strings_all": [
+        "sendTextMessage"
+      ],
+      "strings_any": [
+        "abortBroadcast",
+        "SMS_DELIVER"
+      ]
+    },
+    {
+      "id": "CONTACT_EXFILTRATION",
+      "name": "Reads contacts and talks to the network",
+      "category": "spyware",
+      "severity": "medium",
+      "score": 25,
+      "description": "Reads the contact list and has HTTP client code. Common in legitimate apps, so this scores low on its own and is meant to compound with other rules.\n",
+      "permissions_all": [
+        "Contacts"
+      ],
+      "strings_any": [
+        "HttpURLConnection",
+        "okhttp3",
+        "java.net.URL"
+      ]
+    },
+    {
+      "id": "LOCATION_TRACKING_BACKGROUND",
+      "name": "Background location tracking",
+      "category": "spyware",
+      "severity": "medium",
+      "score": 20,
+      "description": "Requests location and runs a persistent background service. Expected for maps and delivery apps; a red flag for a calculator or a flashlight.\n",
+      "permissions_all": [
+        "Location"
+      ],
+      "strings_any": [
+        "requestLocationUpdates",
+        "FusedLocationProviderClient"
+      ]
+    },
+    {
+      "id": "CALL_RECORDING",
+      "name": "Records audio during calls",
+      "category": "spyware",
+      "severity": "high",
+      "score": 35,
+      "description": "Microphone access plus call-state monitoring and a recorder. This is the shape of call interception.\n",
+      "permissions_all": [
+        "Microphone",
+        "Phone"
+      ],
+      "strings_any": [
+        "MediaRecorder",
+        "AudioRecord",
+        "PhoneStateListener"
+      ]
+    },
+    {
+      "id": "PACKAGE_INSTALL_ABUSE",
+      "name": "Can install other applications",
+      "category": "trojan",
+      "severity": "high",
+      "score": 30,
+      "description": "Requests install permission and references the package installer. This is the defining capability of a dropper: the app you scanned is only the delivery vehicle.\n",
+      "permissions_all": [
+        "Package Install"
+      ],
+      "strings_any": [
+        "android.content.pm.PackageInstaller",
+        "ACTION_INSTALL_PACKAGE",
+        "REQUEST_INSTALL_PACKAGES"
+      ]
+    },
+    {
+      "id": "HIDDEN_LAUNCHER_ICON",
+      "name": "Hides its own launcher icon",
+      "category": "spyware",
+      "severity": "high",
+      "score": 35,
+      "description": "Disables its own launcher component so it disappears from the app drawer after first run. There is no honest reason to hide from the user who installed you; this is stalkerware behaviour.\n",
+      "strings_any": [
+        "setComponentEnabledSetting",
+        "COMPONENT_ENABLED_STATE_DISABLED"
+      ]
+    },
+    {
+      "id": "EXPORTED_UNPROTECTED_COMPONENT",
+      "name": "Exported component with no permission guard",
+      "category": "pua",
+      "severity": "low",
+      "score": 10,
+      "description": "Exposes a component any other app can invoke, with nothing checking who is calling. Usually a bug rather than malice, but it is attack surface on the device either way.\n",
+      "exported_unprotected": true
+    }
+  ]
+}
