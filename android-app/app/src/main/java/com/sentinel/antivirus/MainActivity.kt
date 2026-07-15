@@ -27,6 +27,7 @@ import com.sentinel.antivirus.data.ApkScanState
 import com.sentinel.antivirus.data.ApkScanner
 import com.sentinel.antivirus.data.AppCatalog
 import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.DeviceScanner
 import com.sentinel.antivirus.data.ProtectionLog
 import com.sentinel.antivirus.data.Quarantine
 import com.sentinel.antivirus.data.RiskEngine
@@ -37,6 +38,7 @@ import com.sentinel.antivirus.data.SyncResult
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
 import com.sentinel.antivirus.service.SignatureSyncJob
+import com.sentinel.antivirus.service.ThreatNotifier
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 import com.sentinel.antivirus.ui.screens.buildScreen
@@ -334,6 +336,11 @@ class MainActivity : AppCompatActivity(), Nav {
                 ?.takeIf { !it.update.isEmpty }
                 ?.let { SignatureDb.applyUpdate(this, it.update) }
 
+            // New definitions may name an app already installed. Re-check the
+            // hashes we already hold rather than waiting for the user to think
+            // of running a scan.
+            val newThreats = if (applied != null) DeviceScanner.rematchWithCurrentSignatures() else emptyList()
+
             runOnUiThread {
                 when (result) {
                     is SyncResult.Unreachable ->
@@ -351,6 +358,9 @@ class MainActivity : AppCompatActivity(), Nav {
                         Prefs.lastSignatureSync = System.currentTimeMillis()
                         val u = result.update
                         val message = when {
+                            // A rescan finding something outranks the update stats.
+                            newThreats.isNotEmpty() ->
+                                "${newThreats.size} installed app(s) flagged by new definitions"
                             applied == null ->
                                 "Signatures already up to date (v${SignatureDb.version})"
                             u.full ->
@@ -358,7 +368,10 @@ class MainActivity : AppCompatActivity(), Nav {
                             else ->
                                 "Updated to v${u.version} · +${u.added.size} new, −${u.removed.size} removed"
                         }
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, message, if (newThreats.isNotEmpty()) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                        if (newThreats.isNotEmpty()) {
+                            ThreatNotifier.notifyNewDetections(this, newThreats.map { it.name })
+                        }
                         if (applied != null) render()
                     }
                 }

@@ -29,9 +29,17 @@ class RiskEngineTest {
     }
 
     @Test
-    fun `signature match adds its weight`() {
+    fun `signature match overrides behaviour scoring`() {
+        // This test used to assert 33 -- base 3 plus a +30 weight -- and so
+        // pinned the bug in place: known malware with no other indicators was
+        // labelled "Needs review" against a threshold of 70, and the suite
+        // called that correct. The weights are guesses about how an app might
+        // behave; a hash match is a fact about what it is, and has to outrank
+        // them rather than compete with them.
         val score = RiskEngine.scoreOf(app(sig = SigMatch("Demo-Trojan-Generic", "trojan", "high", "sha256")))
-        assertEquals(33, score)
+
+        assertEquals(100, score)
+        assertTrue(score >= RiskEngine.threshold)
     }
 
     @Test

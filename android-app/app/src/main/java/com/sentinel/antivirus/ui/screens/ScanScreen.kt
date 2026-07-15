@@ -94,9 +94,16 @@ fun scanScreen(ui: Ui, nav: Nav): View = with(ui) {
                     val rescored = RiskEngine.computed()
                     ringView.progress = 100f
                     pctText.text = "100%"
-                    statusText.text = "Scan complete · ${summary.scanned} apps hashed"
-                    summaryText.text =
-                        "${summary.matches} signature matches · ${RiskEngine.highRisk(rescored).size} high-risk apps"
+                    // Report what was actually hashed, not what was attempted,
+                    // and never hide failures: an app we could not read has not
+                    // been checked, and the user needs to know that.
+                    statusText.text = "Scan complete · ${summary.hashed} of ${summary.attempted} apps hashed"
+                    summaryText.text = buildString {
+                        append("${summary.matches} signature matches · ")
+                        append("${RiskEngine.highRisk(rescored).size} high-risk apps")
+                        if (summary.failed > 0) append(" · ${summary.failed} could not be scanned")
+                    }
+                    summaryText.setTextColor(if (summary.failed > 0) AM else TEXT)
                     summaryText.visibility = View.VISIBLE
                 }
             }.start()

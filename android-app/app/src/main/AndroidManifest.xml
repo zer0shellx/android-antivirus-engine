@@ -54,6 +54,22 @@
                 android:value="Behavior-based malware protection and real-time install monitoring" />
         </service>
 
+        <!-- Restores protection after a reboot. Manifest-registered on purpose:
+             a runtime receiver dies with its process, which is what we are
+             recovering from. exported=true is required — the sender is the
+             system, not this app — and the android:permission attribute is what
+             stops anyone else broadcasting it to us. -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true"
+            android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Daily signature sync. BIND_JOB_SERVICE is mandatory and must be
              held by the system, not us: it is what stops any other app from
              binding to this service and driving it. -->

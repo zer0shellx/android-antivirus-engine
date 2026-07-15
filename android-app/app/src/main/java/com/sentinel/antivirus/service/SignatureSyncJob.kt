@@ -6,7 +6,9 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import com.sentinel.antivirus.core.Prefs
+import com.sentinel.antivirus.data.AppCatalog
 import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.DeviceScanner
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.data.SyncResult
 import java.util.concurrent.TimeUnit
@@ -43,6 +45,7 @@ class SignatureSyncJob : android.app.job.JobService() {
                     is SyncResult.Success -> {
                         if (!result.update.isEmpty) {
                             SignatureDb.applyUpdate(applicationContext, result.update)
+                            rescanInstalledApps()
                         }
                         Prefs.lastSignatureSync = System.currentTimeMillis()
                     }
@@ -68,6 +71,25 @@ class SignatureSyncJob : android.app.job.JobService() {
     override fun onStopJob(params: JobParameters?): Boolean {
         worker?.interrupt()
         return true // reschedule: we were cut off mid-sync
+    }
+
+    /**
+     * Re-check installed apps against the definitions we just pulled, and tell
+     * the user if any of them are now known threats.
+     *
+     * This is the point of updating daily. A definition naming an app already on
+     * the device is worthless if nothing looks until the user opens the app and
+     * runs a scan by hand.
+     *
+     * Enumeration is needed because this process may be cold, but no APK is
+     * re-hashed — the rematch runs on hashes from the last scan.
+     */
+    private fun rescanInstalledApps() {
+        AppCatalog.load(applicationContext)
+        val newThreats = DeviceScanner.rematchWithCurrentSignatures()
+        if (newThreats.isNotEmpty()) {
+            ThreatNotifier.notifyNewDetections(applicationContext, newThreats.map { it.name })
+        }
     }
 
     companion object {

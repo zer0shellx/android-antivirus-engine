@@ -1,15 +1,8 @@
 package com.sentinel.antivirus.service
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.data.Backend
 import com.sentinel.antivirus.data.Hashing
@@ -59,6 +52,8 @@ class PackageInstallReceiver : BroadcastReceiver() {
             val ai = pm.getApplicationInfo(pkg, 0)
             pm.getApplicationLabel(ai).toString() to ai.sourceDir
         } catch (_: Exception) {
+            // The package vanished between the broadcast and now (installed then
+            // immediately removed). Nothing to check and nothing to report.
             return
         }
         val (name, sourceDir) = label
@@ -66,6 +61,19 @@ class PackageInstallReceiver : BroadcastReceiver() {
         val hashes = try {
             Hashing.hash(File(sourceDir))
         } catch (_: Exception) {
+            // We could not read the APK, so this app is unknown — not clean.
+            // Returning silently used to leave no trace at all: the install
+            // never appeared in the feed, and the user had no way to tell it had
+            // gone unchecked.
+            ProtectionLog.record(
+                ProtectionEvent(
+                    "Scan failed: $name",
+                    "Could not read the APK · this app has NOT been checked",
+                    true,
+                    System.currentTimeMillis()
+                ),
+                threat = false
+            )
             return
         }
 
@@ -84,7 +92,7 @@ class PackageInstallReceiver : BroadcastReceiver() {
                 ),
                 threat = true
             )
-            notifyThreat(context, name, match.name)
+            ThreatNotifier.notifyThreat(context, name, match.name)
             Backend.reportDetection(hashes.sha256, hashes.md5, pkg, match, verdict = "flagged")
         } else {
             ProtectionLog.record(
@@ -92,28 +100,5 @@ class PackageInstallReceiver : BroadcastReceiver() {
                 threat = false
             )
         }
-    }
-
-    private fun notifyThreat(context: Context, appName: String, signature: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Threat alerts", NotificationManager.IMPORTANCE_HIGH)
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_shield)
-            .setContentTitle("Threat detected: $appName")
-            .setContentText("Matched signature $signature. Review and remove it.")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        ) {
-            NotificationManagerCompat.from(context).notify(appName.hashCode(), notification)
-        }
-    }
-
-    companion object {
-        private const val CHANNEL_ID = "sentinel_threats"
     }
 }

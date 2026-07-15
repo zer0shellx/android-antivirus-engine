@@ -9,6 +9,7 @@ import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.AppInfo
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
+import com.sentinel.antivirus.data.ScanState
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
@@ -213,13 +214,31 @@ private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(
     val pillText = 0xFF07121A.toInt()
 
     if (sig == null) {
-        val card = col().apply { background = rounded(CARD_ALT, 16, alpha(GR, 0.27f), 1) }
+        // "No match" is only true if we actually hashed the file. Reporting a
+        // failed or never-run scan as a clean result is the worst thing an
+        // antivirus can say, so each state gets its own verdict.
+        val (verdict, colour, detail) = when (app.scanState) {
+            ScanState.CLEAN -> Triple(
+                "No match", GR,
+                "File hash did not match any definition in the local signature database."
+            )
+            ScanState.FAILED -> Triple(
+                "Scan failed", AM,
+                "This app's APK could not be read, so it was never hashed. " +
+                    "It has NOT been checked — this is not a clean result."
+            )
+            else -> Triple(
+                "Not scanned", FAINT,
+                "This app has not been checked yet. Run a full scan from the Scan tab."
+            )
+        }
+        val card = col().apply { background = rounded(CARD_ALT, 16, alpha(colour, 0.27f), 1) }
         card.pad(18, 18, 18, 18)
         val head = row()
         head.add(text("Signature scan", 12, roboto(400), MUTED), weight = 1f)
-        head.addView(text("No match", 16, sg(700), GR))
+        head.addView(text(verdict, 16, sg(700), colour))
         card.addView(head, LinearLayout.LayoutParams(MP, WC))
-        card.add(text("File hash did not match any definition in the local signature database.", 12, roboto(400), SUBTLE, lineHeightMul = 1.45f), MP, WC, top = dp(10))
+        card.add(text(detail, 12, roboto(400), SUBTLE, lineHeightMul = 1.45f), MP, WC, top = dp(10))
         content.addView(card, LinearLayout.LayoutParams(MP, WC))
     } else {
         val c = RiskEngine.severityColor(sig.severity)
@@ -252,6 +271,22 @@ private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(
 }
 
 private fun detailBehavior(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
+    if (app.sig != null) {
+        // The weights below are heuristics about how an app might behave. This
+        // app's hash matched a known threat, which is a fact about what it is,
+        // so the score is 100 outright and the points are shown for context only.
+        content.add(
+            text(
+                "Signature match — risk is 100 regardless of the indicators below. " +
+                    "A confirmed detection overrides behaviour scoring.",
+                12, roboto(500), RD, lineHeightMul = 1.45f
+            ).apply {
+                background = rounded(alpha(RD, 0.10f), 8)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            },
+            MP, WC, bottom = dp(12)
+        )
+    }
     content.add(text("Weighted indicators contributing to the risk score. Base score is 3.", 12, roboto(400), MUTED, lineHeightMul = 1.5f), MP, WC, bottom = dp(12))
     SampleData.WEIGHTS.forEachIndexed { i, w ->
         val on = w.test(app)

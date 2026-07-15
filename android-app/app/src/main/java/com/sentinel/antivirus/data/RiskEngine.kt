@@ -17,7 +17,17 @@ object RiskEngine {
 
     var threshold: Int = 70
 
+    /**
+     * Weighted behaviour score, 3..100.
+     *
+     * A signature match short-circuits to 100 rather than adding points. The
+     * weights are heuristics about how an app *might* behave; a hash match is a
+     * fact about what it *is*. Summed as a mere +30, known malware with no other
+     * indicators scored 33 and was labelled "Needs review" — a confirmed
+     * detection has to outrank every heuristic, not compete with them.
+     */
     fun scoreOf(a: AppInfo): Int {
+        if (a.sig != null) return 100
         var s = 3
         WEIGHTS.forEach { if (it.test(a)) s += it.pts }
         return minOf(100, s)

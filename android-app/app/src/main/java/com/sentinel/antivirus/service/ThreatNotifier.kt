@@ -1,0 +1,105 @@
+package com.sentinel.antivirus.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.sentinel.antivirus.MainActivity
+import com.sentinel.antivirus.R
+
+/**
+ * Raises threat notifications, from wherever a detection happens — a new
+ * install, or a signature update that flags something already on the device.
+ *
+ * Shared so both paths word it the same way. Nothing here claims a threat was
+ * blocked: by the time we can see it, it is installed and able to run.
+ */
+object ThreatNotifier {
+
+    private const val CHANNEL_ID = "sentinel_threats"
+
+    /** One detected app. [reason] says why we are only telling them now. */
+    fun notifyThreat(context: Context, appName: String, signature: String, reason: String? = null) {
+        ensureChannel(context)
+
+        val text = buildString {
+            append("Matched signature $signature.")
+            reason?.let { append(" $it") }
+            append(" Review and remove it.")
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle("Threat detected: $appName")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+
+        post(context, appName.hashCode(), notification)
+    }
+
+    /**
+     * Several apps flagged at once by new definitions. One summary rather than a
+     * burst of notifications the user will swipe away without reading.
+     */
+    fun notifyNewDetections(context: Context, names: List<String>) {
+        if (names.isEmpty()) return
+        if (names.size == 1) {
+            notifyThreat(context, names.first(), "updated definitions", "Found by a signature update.")
+            return
+        }
+
+        ensureChannel(context)
+        val text = "New definitions flagged: ${names.joinToString(", ")}. Review and remove them."
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle("${names.size} threats detected")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+
+        post(context, SUMMARY_ID, notification)
+    }
+
+    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Threat alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun post(context: Context, id: Int, notification: android.app.Notification) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        }
+    }
+
+    private const val SUMMARY_ID = 3001
+}

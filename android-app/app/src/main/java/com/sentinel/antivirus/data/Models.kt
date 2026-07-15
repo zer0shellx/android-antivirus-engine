@@ -34,6 +34,28 @@ data class SigMatch(
     val matchedHashType: String
 )
 
+/**
+ * What the scanner actually established about an app.
+ *
+ * Exists because a null [AppInfo.sig] used to mean two different things —
+ * "hashed, and clean" and "never hashed at all" — and the UI reported both as
+ * "No match". An app whose APK could not be read is not clean; it is unknown,
+ * and saying otherwise is the one thing an antivirus must never do.
+ */
+enum class ScanState {
+    /** No scan has run yet. Says nothing about the app. */
+    NOT_SCANNED,
+
+    /** Hashed, and no signature matched. */
+    CLEAN,
+
+    /** Hashed, and a signature matched. */
+    MATCHED,
+
+    /** A scan was attempted and failed — unreadable APK, I/O error, no path. */
+    FAILED
+}
+
 /** A single installed application and everything the analyzers know about it. */
 data class AppInfo(
     val id: String,
@@ -60,6 +82,12 @@ data class AppInfo(
 
     /** Real SHA-256 of the APK, computed by the full-device scan. */
     var sha256: String? = null
+
+    /**
+     * What the last scan established. Never infer this from [sig] being null —
+     * that cannot tell "clean" apart from "not scanned" or "scan failed".
+     */
+    var scanState: ScanState = ScanState.NOT_SCANNED
 
     val letter: String get() = name.take(1)
 }
