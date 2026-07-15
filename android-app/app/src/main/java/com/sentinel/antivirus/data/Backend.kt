@@ -1,5 +1,6 @@
 package com.sentinel.antivirus.data
 
+import android.content.Context
 import com.sentinel.antivirus.core.Prefs
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -9,21 +10,54 @@ import java.net.URL
 data class FetchedBundle(val version: Int, val entries: List<Signature>, val rawJson: String)
 
 /**
+ * Outcome of a signature sync. [Rejected] is deliberately distinct from
+ * [Unreachable]: a failed signature check may mean someone is tampering with
+ * the connection, and reporting that as a network blip would hide an attack
+ * from the user.
+ */
+sealed interface SyncResult {
+    data class Success(val bundle: FetchedBundle) : SyncResult
+    data object Unreachable : SyncResult
+    data object Rejected : SyncResult
+}
+
+/**
  * Minimal client for the AVEngine FastAPI backend (`backend/`), speaking its
  * exact schemas: `GET /signatures` returns {version, signatures[]} and
  * `POST /telemetry` accepts a DetectionIn. Dependency-free by design —
  * HttpURLConnection + org.json only. All calls are blocking; run them on a
- * background thread. Failures return null/false so the app works offline.
+ * background thread. Failures are returned, never thrown, so the app works
+ * offline.
  */
 object Backend {
 
     private const val TIMEOUT_MS = 5000
+    private const val SIGNATURE_HEADER = "X-Signature"
 
-    fun fetchSignatures(): FetchedBundle? = try {
-        val conn = open("GET", "${Prefs.backendUrl}/signatures")
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
+    /**
+     * Fetch the current bundle, rejecting it unless the backend's signature
+     * checks out against the public key in the APK. See [BundleVerifier].
+     */
+    fun fetchSignatures(ctx: Context): SyncResult {
+        val (body, signatureB64) = try {
+            val conn = open("GET", "${Prefs.backendUrl}/signatures")
+            // Read the exact bytes on the wire: those are what was signed, and
+            // decoding to a String first would risk verifying something else.
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val header = conn.getHeaderField(SIGNATURE_HEADER)
+            conn.disconnect()
+            bytes to header
+        } catch (_: Exception) {
+            return SyncResult.Unreachable
+        }
 
+        if (!BundleVerifier.verify(ctx, body, signatureB64)) return SyncResult.Rejected
+
+        val bundle = parse(body.toString(Charsets.UTF_8)) ?: return SyncResult.Unreachable
+        return SyncResult.Success(bundle)
+    }
+
+    private fun parse(body: String): FetchedBundle? = try {
         val root = JSONObject(body)
         val list = root.getJSONArray("signatures")
         val entries = buildList {

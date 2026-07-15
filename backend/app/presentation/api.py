@@ -1,22 +1,28 @@
 from __future__ import annotations
 
 import hmac
+import json
+import logging
 import os
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.application.services import SignatureService, TelemetryService
 from app.domain.models import Detection
+from app.infrastructure.signing import BundleSigner
 from app.infrastructure.sqlite_repositories import SQLiteStore
 from app.presentation.schemas import DetectionIn, TelemetryAck
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+SIGNING_KEY = Path(os.getenv("AVENGINE_SIGNING_KEY", BASE_DIR / "signing_key.pem"))
+
+log = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
@@ -26,6 +32,7 @@ def create_app() -> FastAPI:
     )
     signature_service = SignatureService(store)
     telemetry_service = TelemetryService(store)
+    signer = _load_signer()
 
     api = FastAPI(title="AVEngine Prototype Backend")
 
@@ -47,8 +54,16 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @api.get("/signatures")
-    def get_signatures() -> dict:
-        return _asdict(signature_service.current_bundle())
+    def get_signatures() -> Response:
+        # Serve pre-serialized bytes and sign those exact bytes: the device
+        # verifies what it received, so the two sides can never disagree about
+        # JSON formatting the way re-serializing both ends would allow.
+        body = json.dumps(_asdict(signature_service.current_bundle())).encode()
+        headers = {}
+        if signer is not None:
+            headers["X-Signature"] = signer.sign_b64(body)
+            headers["X-Signature-Key-Id"] = signer.key_id
+        return Response(content=body, media_type="application/json", headers=headers)
 
     @api.post("/telemetry", status_code=status.HTTP_201_CREATED)
     def post_telemetry(
@@ -93,6 +108,23 @@ def create_app() -> FastAPI:
         )
 
     return api
+
+
+def _load_signer() -> BundleSigner | None:
+    """The bundle signer, or None when no key is installed.
+
+    A missing key is survivable for local development — the endpoint just
+    serves unsigned bytes — but the device rejects unsigned bundles, so sync
+    will fail until `python signatures/keygen.py` has been run.
+    """
+    if not SIGNING_KEY.exists():
+        log.warning(
+            "no signing key at %s - /signatures will be served unsigned and "
+            "devices will reject it; run: python signatures/keygen.py",
+            SIGNING_KEY,
+        )
+        return None
+    return BundleSigner.from_pem_file(SIGNING_KEY)
 
 
 def _require_api_key(x_api_key: str | None = Header(default=None)) -> None:

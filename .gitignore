@@ -1,1 +1,10 @@
 .codegraph/
+
+# MalwareBazaar bulk dump downloaded by signatures/import_bazaar.py (~216 MB).
+# Never commit it -- imported.json holds the extracted hashes.
+signatures/full.zip
+
+# Bundle-signing private key, created by signatures/keygen.py. Committing this
+# would let anyone forge signature bundles for every deployed device. The
+# public half (android-app/.../assets/signing_key.pub) is meant to be committed.
+backend/signing_key.pem

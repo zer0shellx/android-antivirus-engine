@@ -33,6 +33,7 @@ import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.data.StorageScanState
 import com.sentinel.antivirus.data.StorageScanner
+import com.sentinel.antivirus.data.SyncResult
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
 import com.sentinel.antivirus.ui.Nav
@@ -69,10 +70,14 @@ class MainActivity : AppCompatActivity(), Nav {
         Prefs.init(this)
         Quarantine.init(this)
         ProtectionLog.init(this)
-        SignatureDb.load(this)
         RiskEngine.threshold = Prefs.riskThreshold
         AppCatalog.load(this)
         ui = Ui(this)
+
+        // The signature bundle is ~3 MB of JSON; parsing it on the main thread
+        // would stall the first frame. Screens render against the fallback until
+        // it lands, and scans call load() themselves before matching.
+        loadSignaturesAsync()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -186,6 +191,9 @@ class MainActivity : AppCompatActivity(), Nav {
 
     private fun scanPickedFile(uri: android.net.Uri) {
         Thread {
+            // No-op once the startup load has finished; blocks until ready if
+            // the user reached a scan before it did.
+            SignatureDb.load(this)
             val result = try {
                 ApkScanner.scan(this, uri)
             } catch (e: Exception) {
@@ -232,11 +240,24 @@ class MainActivity : AppCompatActivity(), Nav {
                 Backend.reportDetection(result.sha256, result.md5, result.fileName, match, verdict = "quarantined")
             }
             runOnUiThread {
-                if (record != null) {
-                    Toast.makeText(this, "Encrypted and moved to quarantine", Toast.LENGTH_SHORT).show()
-                    go(Screen.Quarantine)
-                } else {
-                    Toast.makeText(this, "Quarantine failed", Toast.LENGTH_SHORT).show()
+                when {
+                    record == null ->
+                        Toast.makeText(this, "Quarantine failed", Toast.LENGTH_SHORT).show()
+                    record.originalRemoved -> {
+                        Toast.makeText(this, "Encrypted and moved to quarantine", Toast.LENGTH_SHORT).show()
+                        go(Screen.Quarantine)
+                    }
+                    // The platform gives no delete permission for a picked file,
+                    // so say the original is still there rather than imply it is
+                    // gone.
+                    else -> {
+                        Toast.makeText(
+                            this,
+                            "Encrypted copy vaulted — original file still on device",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        go(Screen.Quarantine)
+                    }
                 }
             }
         }.start()
@@ -263,6 +284,7 @@ class MainActivity : AppCompatActivity(), Nav {
     private fun scanFolder(uri: android.net.Uri) {
         Toast.makeText(this, "Scanning folder…", Toast.LENGTH_SHORT).show()
         Thread {
+            SignatureDb.load(this)
             val result = try {
                 StorageScanner.scan(this, uri) { _, _ -> }
             } catch (_: Exception) {
@@ -282,24 +304,46 @@ class MainActivity : AppCompatActivity(), Nav {
         }.start()
     }
 
+    /**
+     * Parse the signature bundle off the main thread, then re-render so screens
+     * showing the database version/size pick up the real numbers.
+     */
+    private fun loadSignaturesAsync() {
+        Thread {
+            SignatureDb.load(this)
+            runOnUiThread { if (!isFinishing && !isDestroyed) render() }
+        }.start()
+    }
+
     // ---- signature sync ----------------------------------------------------
     override fun syncSignatures() {
         Toast.makeText(this, "Syncing signatures…", Toast.LENGTH_SHORT).show()
         Thread {
-            val bundle = Backend.fetchSignatures()
+            val result = Backend.fetchSignatures(this)
             runOnUiThread {
-                when {
-                    bundle == null ->
+                when (result) {
+                    is SyncResult.Unreachable ->
                         Toast.makeText(this, "Sync failed — backend unreachable", Toast.LENGTH_SHORT).show()
-                    bundle.version <= SignatureDb.version -> {
-                        Prefs.lastSignatureSync = System.currentTimeMillis()
-                        Toast.makeText(this, "Signatures already up to date (v${SignatureDb.version})", Toast.LENGTH_SHORT).show()
-                    }
-                    else -> {
-                        SignatureDb.applyUpdate(this, bundle)
-                        Prefs.lastSignatureSync = System.currentTimeMillis()
-                        Toast.makeText(this, "Signature database updated to v${bundle.version}", Toast.LENGTH_SHORT).show()
-                        render()
+                    // Not a network problem: the bundle was served but its
+                    // signature did not check out, so someone may be tampering
+                    // with the connection. Say so rather than hiding it.
+                    is SyncResult.Rejected ->
+                        Toast.makeText(
+                            this,
+                            "Sync blocked — signature update failed verification and was discarded",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    is SyncResult.Success -> {
+                        val bundle = result.bundle
+                        if (bundle.version <= SignatureDb.version) {
+                            Prefs.lastSignatureSync = System.currentTimeMillis()
+                            Toast.makeText(this, "Signatures already up to date (v${SignatureDb.version})", Toast.LENGTH_SHORT).show()
+                        } else {
+                            SignatureDb.applyUpdate(this, bundle)
+                            Prefs.lastSignatureSync = System.currentTimeMillis()
+                            Toast.makeText(this, "Signature database updated to v${bundle.version}", Toast.LENGTH_SHORT).show()
+                            render()
+                        }
                     }
                 }
             }
