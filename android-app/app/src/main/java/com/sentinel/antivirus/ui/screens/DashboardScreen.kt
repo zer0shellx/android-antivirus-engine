@@ -98,19 +98,21 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     gridRow2.add(statTile(sigCount.toString(), PU, "Signature matches", MUTED, BORDER) { nav.setFilter("sig") }, 0, WC, weight = 1f, left = dp(6))
     root.add(gridRow2, MP, WC, top = dp(12))
 
-    // ---- signature database status ----
+    // ---- signature database status (tap to sync from the backend) ----
+    val synced = SignatureDb.source == "synced"
     val dbRow = row().apply {
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(CARD, 14, BORDER_FAINT, 1)
+        onTap { nav.syncSignatures() }
     }
     dbRow.pad(14, 12, 14, 12)
-    dbRow.addView(View(ctx).apply { background = circle(GR) }, LinearLayout.LayoutParams(dp(8), dp(8)))
+    dbRow.addView(View(ctx).apply { background = circle(if (synced) CY else GR) }, LinearLayout.LayoutParams(dp(8), dp(8)))
     val dbMid = col()
     dbMid.addView(text("Signature database", 13, roboto(500), TEXT))
-    dbMid.addView(text("v${SignatureDb.version} · ${SignatureDb.entries.size} definitions · bundled", 11, roboto(400), MUTED).apply { }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(1) })
+    dbMid.addView(text("v${SignatureDb.version} · ${SignatureDb.entries.size} definitions · tap to sync", 11, roboto(400), MUTED).apply { }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(1) })
     dbRow.add(dbMid, 0, WC, weight = 1f, left = dp(12))
-    dbRow.addView(text("LOCAL", 10, jb(600), GR).apply {
-        background = rounded(alpha(GR, 0.14f), 6); setPadding(dp(8), dp(4), dp(8), dp(4))
+    dbRow.addView(text(if (synced) "SYNCED" else "BUNDLED", 10, jb(600), if (synced) CY else GR).apply {
+        background = rounded(alpha(if (synced) CY else GR, 0.14f), 6); setPadding(dp(8), dp(4), dp(8), dp(4))
     })
     root.add(dbRow, MP, WC, top = dp(12))
 

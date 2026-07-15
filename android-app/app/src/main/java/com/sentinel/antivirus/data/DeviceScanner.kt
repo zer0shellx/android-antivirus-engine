@@ -23,8 +23,13 @@ object DeviceScanner {
             try {
                 val hashes = Hashing.hash(File(path))
                 app.sha256 = hashes.sha256
-                app.sig = SignatureDb.match(hashes.md5, hashes.sha256)
-                if (app.sig != null) matches++
+                val match = SignatureDb.match(hashes.md5, hashes.sha256)
+                app.sig = match
+                if (match != null) {
+                    matches++
+                    // Fire-and-forget telemetry; scans keep working offline.
+                    Backend.reportDetection(hashes.sha256, hashes.md5, app.pkg, match)
+                }
             } catch (_: Exception) {
                 errors++
             }

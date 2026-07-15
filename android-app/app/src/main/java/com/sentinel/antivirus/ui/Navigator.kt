@@ -53,4 +53,7 @@ interface Nav {
 
     /** Open the system file picker, hash the chosen file against the signature DB, and show the result. */
     fun pickApkForScan()
+
+    /** Pull the latest signature bundle from the backend (GET /signatures). */
+    fun syncSignatures()
 }

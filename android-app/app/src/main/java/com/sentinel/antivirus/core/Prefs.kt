@@ -14,7 +14,13 @@ object Prefs {
     private const val K_PASS = "passcode_hash"
     private const val K_PROTECTION = "protection_on"
     private const val K_SHIELD = "shield_on"
+    private const val K_DEVICE_ID = "device_id"
+    private const val K_BACKEND_URL = "backend_url"
+    private const val K_LAST_SYNC = "last_signature_sync"
     private const val SALT = "sentinel::v1"
+
+    /** Emulator loopback to a dev backend on the host machine. */
+    private const val DEFAULT_BACKEND = "http://10.0.2.2:8000"
 
     private lateinit var sp: SharedPreferences
 
@@ -43,4 +49,21 @@ object Prefs {
     var shieldOn: Boolean
         get() = sp.getBoolean(K_SHIELD, false)
         set(v) = sp.edit().putBoolean(K_SHIELD, v).apply()
+
+    // ---- backend ----
+
+    /** Stable anonymous device identifier for telemetry; generated once. */
+    val deviceId: String
+        get() = sp.getString(K_DEVICE_ID, null) ?: java.util.UUID.randomUUID().toString().also {
+            sp.edit().putString(K_DEVICE_ID, it).apply()
+        }
+
+    var backendUrl: String
+        get() = sp.getString(K_BACKEND_URL, DEFAULT_BACKEND) ?: DEFAULT_BACKEND
+        set(v) = sp.edit().putString(K_BACKEND_URL, v.trimEnd('/')).apply()
+
+    /** Epoch millis of the last successful signature sync; 0 = never. */
+    var lastSignatureSync: Long
+        get() = sp.getLong(K_LAST_SYNC, 0L)
+        set(v) = sp.edit().putLong(K_LAST_SYNC, v).apply()
 }

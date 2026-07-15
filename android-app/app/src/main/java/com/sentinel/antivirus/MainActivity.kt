@@ -26,6 +26,7 @@ import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.ApkScanState
 import com.sentinel.antivirus.data.ApkScanner
 import com.sentinel.antivirus.data.AppCatalog
+import com.sentinel.antivirus.data.Backend
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
@@ -177,6 +178,9 @@ class MainActivity : AppCompatActivity(), Nav {
             } catch (e: Exception) {
                 null
             }
+            result?.match?.let { match ->
+                Backend.reportDetection(result.sha256, result.md5, result.fileName, match)
+            }
             runOnUiThread {
                 if (result == null) {
                     Toast.makeText(this, "Could not read the selected file", Toast.LENGTH_SHORT).show()
@@ -184,6 +188,30 @@ class MainActivity : AppCompatActivity(), Nav {
                 }
                 ApkScanState.result = result
                 if (stack.lastOrNull() is Screen.Apk) render() else go(Screen.Apk)
+            }
+        }.start()
+    }
+
+    // ---- signature sync ----------------------------------------------------
+    override fun syncSignatures() {
+        Toast.makeText(this, "Syncing signatures…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val bundle = Backend.fetchSignatures()
+            runOnUiThread {
+                when {
+                    bundle == null ->
+                        Toast.makeText(this, "Sync failed — backend unreachable", Toast.LENGTH_SHORT).show()
+                    bundle.version <= SignatureDb.version -> {
+                        Prefs.lastSignatureSync = System.currentTimeMillis()
+                        Toast.makeText(this, "Signatures already up to date (v${SignatureDb.version})", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        SignatureDb.applyUpdate(this, bundle)
+                        Prefs.lastSignatureSync = System.currentTimeMillis()
+                        Toast.makeText(this, "Signature database updated to v${bundle.version}", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
+                }
             }
         }.start()
     }
