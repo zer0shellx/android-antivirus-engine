@@ -34,41 +34,39 @@ This makes it possible to replace SQLite, add authentication, or write tests wit
 
 ## Android Layers
 
-The Android app now follows this dependency direction:
+**The Android app does not currently follow Clean Architecture.** It is organised by technical
+role, with no domain layer:
 
 ```text
-domain/
-  models, ports, use cases
-        ^
-        |
-data/
-  Retrofit DTOs, API client, repository adapters
-        ^
-        |
-platform/
-  Storage Access Framework, quarantine, notifications
-        ^
-        |
-ui/
-  MainActivity wiring and rendering
+android-app/app/src/main/java/com/sentinel/antivirus/
+├─ MainActivity.kt   screen stack, bottom nav, implements the Nav interface
+├─ core/             Prefs (SharedPreferences), Ui (view DSL), LinkScanner
+├─ data/             models + engine + sources + response + network, as plain
+│                    Kotlin `object` singletons that call Android APIs directly
+├─ service/          ProtectionService, PackageInstallReceiver, FloatingShieldService
+└─ ui/               Navigator (Screen graph + Nav), RingView, screens/
 ```
 
-Rules:
+An earlier revision of this file documented a `domain/model`, `domain/ports`, `domain/usecase`,
+`data/network` (Retrofit), `data/repository`, `platform/` map. **None of those packages exist** —
+they belonged to the `com.avengine.antivirus` module that commit `4abdb04` deleted. The map above
+is the real one.
 
-- Scanning decisions should live in domain/use-case code, not directly in Activity classes.
-- Android APIs should be behind small adapters so scan logic can be unit-tested without an emulator.
-- Network models should not leak everywhere. Map API DTOs into domain models.
-- Quarantine should become its own policy with explicit outcomes: copied, deleted, failed, skipped.
+What that costs, concretely: `data/` singletons take a `Context` and call `PackageManager`,
+`Keystore`, and `HttpURLConnection` directly, so most of the engine cannot be unit-tested without
+an emulator. Only the pieces that avoid Android APIs have tests — `Hashing`, `SignatureDb`
+(against the compiled-in fallback), `RiskEngine`, `LinkScanner`, and `BundleVerifier` (whose
+crypto is deliberately split into a pure-JVM `Ecdsa` object so it can be tested at all).
 
-Current Android package map:
+Direction if this is ever revisited — not claims about today:
 
-- `domain/model`: pure scan, signature, and quarantine result models.
-- `domain/ports`: interfaces for scanning, signatures, quarantine, and telemetry.
-- `domain/usecase`: scan, sync, and threat-handling workflows.
-- `data/network`: Retrofit API client and DTOs.
-- `data/repository`: signature cache and backend telemetry adapters.
-- `platform`: Android Storage Access Framework, quarantine, and notification adapters.
-- `ui`: Activity wiring and screen updates.
+- Scanning decisions should live in use-case code, not in Activity classes or screen builders.
+- Android APIs should sit behind small interfaces so scan logic is testable without an emulator.
+- Quarantine should be a policy with explicit outcomes: copied, deleted, failed, skipped.
+  (Partly true already: `QuarantineRecord.originalRemoved` records whether deletion succeeded.)
+
+Note the honest framing for the README: **the backend is Clean Architecture; the Android app is
+not.** Claiming both is the kind of overstatement a reviewer will check.
 
 See `docs/mvp-status.md` for the current Project 4 MVP coverage and system-level Android gaps.
 
@@ -76,16 +74,22 @@ See `docs/mvp-status.md` for the current Project 4 MVP coverage and system-level
 
 Before this becomes anything more than a prototype:
 
-1. Require authentication for telemetry and any future admin endpoints.
-2. Serve the backend only over HTTPS outside local development.
-3. Sign signature bundles and verify signatures in the Android app before trusting updates.
-4. Add replay protection or short-lived device credentials for telemetry.
-5. Validate uploaded/reported metadata strictly and keep never accepting file content by default.
-6. Store quarantine files encrypted at rest.
-7. Record scan/quarantine failures explicitly so the UI cannot claim success when deletion failed.
-8. Add rate limits to telemetry and dashboard endpoints.
-9. Add audit logs for signature changes and admin actions.
-10. Add automated tests for hashing, signature matching, telemetry validation, and quarantine outcomes.
+1. Require authentication for telemetry and any future admin endpoints. — **open** (`AVENGINE_API_KEY` is opt-in; dashboard has none)
+2. Serve the backend only over HTTPS outside local development. — **open** (`usesCleartextTraffic="true"`)
+3. Sign signature bundles and verify signatures in the Android app before trusting updates. — **done** (ECDSA P-256, fails closed; see `signatures/keygen.py`, `BundleVerifier.kt`)
+4. Add replay protection or short-lived device credentials for telemetry. — **open**
+5. Validate uploaded/reported metadata strictly and keep never accepting file content by default. — **done** (Pydantic `DetectionIn`; no content field exists)
+6. Store quarantine files encrypted at rest. — **done** (AES-GCM + Android Keystore)
+7. Record scan/quarantine failures explicitly so the UI cannot claim success when deletion failed. — **done** (`QuarantineRecord.originalRemoved`)
+8. Add rate limits to telemetry and dashboard endpoints. — **open**
+9. Add audit logs for signature changes and admin actions. — **open**
+10. Add automated tests for hashing, signature matching, telemetry validation, and quarantine outcomes. — **partial** (hashing, matching, scoring, link heuristics, bundle verification, telemetry validation are covered; quarantine and the scanners are not — they need a `Context`)
+
+Two more worth adding, both learned from reading the code:
+
+11. Never let the UI describe an action the platform did not perform. Post-install detection is not
+    "blocking"; a declared accessibility service is not an enabled one.
+12. Never render invented data as device history. If there is nothing to show, show nothing.
 
 ## Current Backend Security Defaults
 

@@ -1,742 +1,344 @@
 # Understanding the Flow of the Project
 
+Read this first if you are new to AVEngine. It explains what the project is, how a file gets from
+"sitting on a phone" to "shown as a detection on a dashboard", and where the real limits are.
+
+> **Rewritten 2026-07-15.** The previous version described the `com.avengine.antivirus` module
+> (`ScanFolderUseCase`, `AndroidFileScanner`, `ApiClient`, …) that commit `4abdb04` deleted. Those
+> classes do not exist. Everything below names real files. If this doc and the code ever disagree,
+> the code is right and this file is a bug.
+
+---
+
 ## 1. What This Project Is
 
-Android Antivirus Engine is a prototype Android threat detection and response platform.
+AVEngine implements **Project 4: Android Antivirus Engine** from the CyShield RedOps 2026
+internship brief. It is two products sharing one security domain:
 
-The goal is to show the core flow of an antivirus product:
+- **`android-app/`** — a Kotlin app that finds threats on a phone and isolates them.
+- **`backend/`** — a FastAPI service that distributes signatures, ingests detections, and shows an
+  operator dashboard.
+- **`signatures/`** — the offline pipeline that builds and signs the threat database.
 
-```text
-Signature database
--> Android scanner
--> hash-based detection
--> quarantine
--> telemetry
--> backend dashboard
-```
+**What it actually does:** reads your real installed apps, hashes their APKs (MD5 + SHA-256),
+matches those hashes against 13,329 known-malware signatures, scores apps for risky behavior, and
+encrypts detections into a local vault. An EICAR test file detects end-to-end.
 
-This repository is based on Project 4 from the internship project brief:
+**What it is not:** it is not a real-time filesystem monitor, and it cannot block anything. See
+Section 11 — that limit is the single most important thing to understand about this project.
 
-```text
-Android Antivirus Engine - Real-Time Threat Detection & Response Platform
-```
-
-The current project is an MVP/prototype, not a commercial antivirus product yet. It is designed to
-prove the end-to-end architecture and scanning workflow in a safe way using the EICAR antivirus
-test string.
+---
 
 ## 2. Repository Structure
 
 ```text
-android-app/
-  Android Kotlin application.
-  Handles folder selection, scanning, matching, quarantine, and telemetry reporting.
-
-backend/
-  FastAPI backend.
-  Serves signatures, receives telemetry, stores detections, and renders the dashboard.
-
-docs/
-  Architecture, setup, demo results, threat model, and project explanation files.
-
-signatures/
-  Signature source of truth and generator script.
+android-app/   Android Kotlin app
+backend/       FastAPI backend, SQLite storage, HTML dashboard
+signatures/    signature sources, bundle generator, signing keygen
+docs/          architecture, threat model, setup, status
 ```
+
+---
 
 ## 3. Main Components
 
-### Android App
+### Android app (`com.sentinel.antivirus`)
 
-The Android app is the scanner that runs on the device or emulator.
+| Package | What lives there |
+|---|---|
+| `MainActivity.kt` | Screen stack, bottom nav, implements the `Nav` interface screens call |
+| `core/` | `Prefs` (SharedPreferences), `Ui` (programmatic view DSL), `LinkScanner` |
+| `data/` | The engine: models, hashing, matching, scanning, quarantine, networking |
+| `service/` | Foreground protection service, install receiver, floating shield |
+| `ui/` | `Navigator` (Screen graph), `RingView`, one builder function per screen |
 
-Responsibilities:
+The app is organised by technical role. **There is no domain layer and no use-case objects** —
+screens call `data/` singletons directly. See `clean-architecture.md`.
 
-- Load bundled signatures from app assets.
-- Sync updated signatures from the backend.
-- Let the user select a folder to scan.
-- Read files from the selected folder.
-- Calculate file hashes.
-- Match hashes against known threat signatures.
-- Quarantine matched files.
-- Send detection metadata to the backend.
+### The engine (`data/`)
 
-### Scanner Engine
+- **`AppCatalog`** — enumerates installed apps via `PackageManager` (permissions, services,
+  installer source, APK path). Falls back to `SampleData` if enumeration fails, and **strips every
+  demo signature match when it does**, so sample data can never look like a real threat.
+- **`Hashing`** — MD5 + SHA-256 in a single 64 KB-buffered read pass.
+- **`SignatureDb`** — loads the bundle and builds SHA-256/MD5 hash maps. `match()` checks SHA-256
+  first (stronger), MD5 as a fallback. ~2.5 MB of JSON, so it parses off the main thread, once per
+  process.
+- **`RiskEngine`** — weighted behavior scoring (base 3, capped 100) from `SampleData.WEIGHTS`.
+  **Ranks apps; never produces a detection on its own.**
+- **`DeviceScanner` / `StorageScanner` / `ApkScanner`** — the three scan entry points.
+- **`Quarantine`** — AES-GCM vault under an Android Keystore key.
+- **`Backend` / `BundleVerifier`** — HTTP client (`HttpURLConnection`, no Retrofit) and bundle
+  signature verification.
+- **`ProtectionLog`** — persistent feed of what protection has seen.
 
-The scanner reads files and calculates hashes.
+### Backend (`backend/app/`)
 
-Current detection method:
-
-- MD5 hash matching.
-- SHA-256 hash matching.
-
-The scanner does not upload file contents. It only uses local file hashes for detection.
-
-### Signature Repository
-
-The signature repository stores known threat signatures.
-
-There are two sources:
-
-- Bundled local signatures inside the Android app.
-- Cloud-synced signatures from the backend.
-
-The signature source of truth is:
+Real Clean Architecture, layered:
 
 ```text
-signatures/signatures.yaml
+presentation/   FastAPI routes, Pydantic schemas, auth check, Jinja2  -> api.py, schemas.py
+application/    Use cases + repository Protocols                      -> services.py, ports.py
+domain/         Pure dataclasses, no framework/DB/HTTP imports        -> models.py
+infrastructure/ SQLite adapter + bundle signing                       -> sqlite_repositories.py, signing.py
+main.py         ASGI entrypoint only: app = create_app()
 ```
 
-The generator creates:
+Six routes: `GET /health`, `GET /signatures`, `POST /telemetry`, `GET /telemetry`, `GET /devices`,
+`GET /dashboard`.
 
-```text
-backend/signatures.json
-android-app/app/src/main/assets/signatures.json
-```
-
-### Quarantine Manager
-
-The quarantine manager handles detected files.
-
-Current behavior:
-
-1. Copy the detected file into app-private quarantine storage.
-2. Encrypt the quarantined copy.
-3. Delete the original only after the copy succeeds.
-4. Notify the user.
-
-This prevents the scanner from deleting a file before it has safely isolated a copy.
-
-### Backend API
-
-The backend is a FastAPI application.
-
-Main responsibilities:
-
-- Serve the current signature bundle.
-- Receive detection telemetry.
-- Store detections in SQLite.
-- Show detections in a web dashboard.
-- Show device status based on telemetry.
-
-Important endpoints:
-
-```text
-GET  /health
-GET  /signatures
-POST /telemetry
-GET  /telemetry
-GET  /devices
-GET  /dashboard
-```
-
-### Dashboard
-
-The dashboard is a simple server-rendered HTML page.
-
-It shows:
-
-- Recent detections.
-- Device ID.
-- Signature name.
-- File name.
-- Verdict.
-- Matched hash type.
-- MD5 and SHA-256 values.
-- Report time.
+---
 
 ## 4. High-Level Flow
 
-```mermaid
-flowchart TD
-    A["signatures/signatures.yaml"] --> B["generate.py"]
-    B --> C["backend/signatures.json"]
-    B --> D["Android assets/signatures.json"]
-
-    C --> E["Backend API: GET /signatures"]
-    E --> F["Android Signature Repository"]
-    D --> F
-
-    G["User selects folder"] --> H["Android Scanner Engine"]
-    F --> I["Signature Matcher"]
-    H --> I
-
-    I -->|No match| J["Scan complete: no threats"]
-    I -->|Match found| K["Quarantine Manager"]
-    K --> L["Encrypted app-private quarantine"]
-    K --> M["Telemetry Reporter"]
-    M --> N["Backend API: POST /telemetry"]
-    N --> O["SQLite telemetry storage"]
-    O --> P["Dashboard"]
+```text
+signatures.yaml + imported.json --generate.py--> signatures.json (x2)
+                                                        |
+                                            +-----------+-----------+
+                                            v                       v
+                                   backend/signatures.json    app assets/ (bundled)
+                                            |
+                                  GET /signatures + X-Signature
+                                            v
+                                    BundleVerifier (ECDSA)
+                                            v
+                                       SignatureDb
+                                            v
+              AppCatalog --> Scanner --> Hashing --> match --> Quarantine
+                                            |
+                                    POST /telemetry
+                                            v
+                                    SQLite --> /dashboard
 ```
+
+---
 
 ## 5. Detailed End-to-End Flow
 
-### Step 1: Signature Preparation
+### Step 1: Signature preparation (offline, manual)
 
-Signatures are written in YAML:
+`import_bazaar.py` downloads the MalwareBazaar CSV dump, keeps apk/dex/jar rows, and writes
+`imported.json` (13,325 hashes). **Only hashes and metadata — never samples.**
 
-```text
-signatures/signatures.yaml
-```
+`generate.py` merges `signatures.yaml` (curated) with `imported.json`, dedupes by SHA-256 (the
+backend's `signatures` table uses it as PRIMARY KEY), and writes the identical bundle to
+`backend/signatures.json` and `android-app/.../assets/signatures.json`.
 
-Each signature contains:
+> Category/severity for imported rows are **inferred** from the family string, defaulting to
+> `trojan`/`high`. ~48% of rows are unnamed. The hash match is exact; the label is a guess.
 
-- MD5 hash.
-- SHA-256 hash.
-- Threat name.
-- Category.
-- Severity.
+### Step 2: Key generation (once per clone)
 
-Example:
+`keygen.py` creates an ECDSA **P-256** keypair: private → `backend/signing_key.pem` (gitignored),
+public → `assets/signing_key.pub` (compiled into the APK).
 
-```yaml
-name: EICAR-Test-File
-category: test
-severity: info
-```
+P-256, not Ed25519: the platform JCA only gained Ed25519 at API 33, and `minSdk` is 24.
 
-After editing signatures, run:
+### Step 3: Backend starts
 
-```powershell
-cd signatures
-python generate.py
-```
+`SQLiteStore.initialize()` creates tables and loads `signatures.json` into the `signatures` table
+— but only if `bundle_meta.version` differs from the file's version.
 
-This generates JSON bundles for both the backend and Android app.
+### Step 4: App loads signatures
 
-### Step 2: Backend Starts
+`SignatureDb.load()` parses the bundled asset, then lets a previously synced bundle in `filesDir`
+override it if its version is `>=`. Runs on a background thread from `MainActivity.onCreate`.
 
-The backend starts on port `8123`:
+### Step 5: User scans
 
-```powershell
-cd backend
-uvicorn main:app --reload --port 8123
-```
+Three ways in, all ending at `Hashing.hash()` → `SignatureDb.match()`:
 
-When the backend starts:
+| Screen | Class | What it scans |
+|---|---|---|
+| Scan | `DeviceScanner` | every installed app's APK |
+| Storage | `StorageScanner` | a user-granted folder tree (SAF), ≤500 files, iterative walk |
+| APK | `ApkScanner` | one picked file, plus APK metadata if valid |
 
-1. SQLite database is initialized.
-2. Signature bundle is loaded.
-3. API endpoints become available.
-4. Dashboard becomes available at:
+### Step 6: Matching
 
-```text
-http://127.0.0.1:8123/dashboard
-```
-
-### Step 3: Android App Loads Signatures
-
-When the Android app opens, it loads bundled signatures from:
-
-```text
-android-app/app/src/main/assets/signatures.json
-```
-
-If the user taps sync, the app calls:
-
-```text
-GET /signatures
-```
-
-The backend returns the latest signature bundle.
-
-### Step 4: User Selects Folder
-
-The user chooses a folder through Android Storage Access Framework.
-
-This avoids broad storage permissions and keeps the prototype safer.
-
-Example folder:
-
-```text
-Downloads
-```
-
-### Step 5: Scanner Reads Files
-
-The scanner reads files in the selected folder.
-
-For each file:
-
-1. Open file stream.
-2. Calculate MD5.
-3. Calculate SHA-256.
-4. Return file name and hashes to the matcher.
-
-### Step 6: Signature Matching
-
-The matcher compares file hashes against known signatures.
-
-Matching priority:
-
-1. SHA-256.
-2. MD5.
-
-If no hash matches, the file is treated as clean for this prototype.
-
-If a hash matches, a `ScanMatch` is created.
+`SignatureDb.match()` looks up SHA-256, then MD5, in pre-built hash maps. A hit returns a
+`SigMatch` (name, category, severity, which hash matched).
 
 ### Step 7: Quarantine
 
-When a threat is detected:
+`Quarantine.quarantine()` encrypts a copy into `filesDir/quarantine/*.qtn` with AES-GCM, IV
+prefixed so the blob is self-describing. **Then** it tries to remove the original and records the
+outcome in `QuarantineRecord.originalRemoved` — a `GetContent` URI is read-only, so removal
+usually fails and the UI says "original file still on device" rather than implying it is gone.
 
-1. The file is copied into app-private storage.
-2. The quarantine copy is encrypted.
-3. The original file is deleted only if the copy succeeds.
-4. The user gets a notification.
+Offered by the **APK scanner** screen only. The Storage screen reports matches but has no
+quarantine action.
 
-Possible outcomes:
+### Step 8: Telemetry
 
-```text
-quarantined = copied and original deleted
-flagged     = detected but not fully quarantined
-ignored     = explicitly ignored
-```
+`Backend.reportDetection()` POSTs hashes + metadata (never content) with an anonymous per-install
+UUID. Failures are swallowed — no retry, no queue — so scans keep working offline.
 
-### Step 8: Telemetry Report
+### Step 9: Backend stores it
 
-After detection, the Android app reports metadata to the backend.
+`DetectionIn` validates (length caps, hash regex, enum verdicts), `_require_api_key` gates it
+(opt-in), `SQLiteStore.add()` persists.
 
-Telemetry includes:
+### Step 10: Dashboard
 
-- Device ID.
-- MD5.
-- SHA-256.
-- File name.
-- Matched hash type.
-- Signature name.
-- Category.
-- Severity.
-- Verdict.
+`GET /dashboard` renders device status + detection log via Jinja2. **No authentication.**
 
-Telemetry does not include:
+---
 
-- File contents.
-- Full file upload.
-- Malware samples.
+## 6. Signature Sync and Why It Is Signed
 
-### Step 9: Backend Stores Detection
+Tapping the dashboard's database card calls `GET /signatures`.
 
-The backend validates the telemetry request and stores it in SQLite.
+Without verification, the app would believe whatever the network handed it. Anyone able to
+intercept the connection — public Wi-Fi, hostile DNS, a proxy — could push definitions marking
+real malware clean. **An antivirus that can be lied to is worse than none, because the user trusts
+it.**
 
-The detection can then be viewed through:
+So the backend signs the **exact bytes it serves** and returns the signature in the `X-Signature`
+header. Signing the wire bytes (rather than a re-serialization) means the two sides can never
+disagree about JSON formatting. The app verifies those exact received bytes before parsing, and
+**fails closed**: no signature, no key, bad key, or mismatch all reject the bundle.
 
-```text
-GET /telemetry
-GET /dashboard
-```
+A rejected bundle reports **"Sync blocked"**, deliberately distinct from "backend unreachable" —
+reporting tampering as a network blip would hide an attack.
 
-### Step 10: Dashboard Shows Result
+Still open: transport is plain HTTP. Signing stops forgery, not eavesdropping, and not an attacker
+silently *withholding* updates so the device keeps stale definitions.
 
-The dashboard shows the detection to the tester or mentor.
+---
 
-This proves the full flow:
+## 7. Security Model
 
-```text
-Android app
--> detects threat
--> quarantines file
--> reports telemetry
--> backend stores result
--> dashboard displays detection
-```
+**What we protect:** quarantined samples (encrypted, on-device), signature bundle integrity,
+detection telemetry / device inventory, the signing private key, the Keystore quarantine key.
 
-## 6. Clean Architecture Explanation
+**Current protections:** ECDSA-signed bundles verified on-device (fails closed); AES-GCM +
+Keystore quarantine; `allowBackup="false"`; strict Pydantic validation; constant-time API-key
+comparison; security response headers; hash-and-metadata-only telemetry with a random per-install
+device id; gitignored secrets.
 
-The project follows Clean Architecture with Ports and Adapters.
+**Main risks:** cleartext HTTP; opt-in telemetry auth; unauthenticated dashboard; no rate limiting,
+replay protection, or audit logging; no quarantine restore path; key rotation invalidates every
+deployed APK.
 
-The important idea:
+Full detail: `architecture-and-threat-model.md`.
 
-```text
-Business logic should not depend directly on Android, FastAPI, SQLite, or Retrofit.
-```
+---
 
-Instead:
+## 8. What Is MVP and What Is Not
 
-- Domain models describe the core antivirus concepts.
-- Use cases describe what the app does.
-- Ports describe what external services must provide.
-- Adapters implement those ports using Android, Retrofit, SQLite, or FastAPI.
+**Working:** full-device / folder / file scanning · MD5+SHA-256 matching against 13,329 signatures
+· post-install detection · signed cloud sync · encrypted quarantine · telemetry + dashboard.
 
-## 7. Android Architecture
+**Core MVP still open:** incremental delta sync over HTTPS on a daily schedule (the brief names it
+twice; there is no WorkManager anywhere) · D7 performance measurements (method written, table
+empty).
 
-```text
-ui/
-  MainActivity
-  Handles buttons, folder picker, and screen updates.
+**Format gaps:** PostgreSQL (D3) · React/Vue dashboard (D6) · NDK (D2).
 
-domain/model/
-  Signature
-  SignatureBundle
-  ScannedFile
-  ScanMatch
-  QuarantineResult
+**Stretch (unstarted, as expected):** behavioral/dynamic analysis · TFLite zero-day model · VPN
+network protection · fleet management · anti-tamper · XDR feeds · AV-TEST readiness.
 
-domain/ports/
-  FileScanner
-  SignatureRepository
-  QuarantineRepository
-  TelemetryReporter
+---
 
-domain/usecase/
-  ScanFolderUseCase
-  HandleThreatUseCase
-  SyncSignaturesUseCase
+## 9. Risk Scoring
 
-data/network/
-  Retrofit API client and DTOs.
+`RiskEngine.scoreOf()` starts at 3 and adds each matching weight from `SampleData.WEIGHTS`, capped
+at 100:
 
-data/repository/
-  Signature cache and backend telemetry reporter.
+| Indicator | Points |
+|---|---|
+| Signature database match | +30 |
+| Accessibility service abuse | +25 |
+| Screen overlay abuse | +15 |
+| Package installer abuse | +15 |
+| Excessive dangerous permissions (≥4) | +12 |
+| Unknown / sideloaded installer | +12 |
+| Notification listener abuse | +10 |
+| Suspicious exported components | +8 |
 
-platform/
-  Android-specific scanner, quarantine, and notification code.
-```
+Above `Prefs.riskThreshold` (default 70, adjustable in Settings) an app is "High risk".
 
-Android dependency direction:
+> **Known accuracy issue.** These come from the app's **manifest** — what it *can* request — not
+> from what the user granted or enabled. "Accessibility service abuse" (+25) fires on an app
+> merely *declaring* the service; `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` is never read.
+> Many normal apps declare it and are never enabled, so high-risk counts are probably overstated.
+> The UI says "Declares an accessibility service" and does not claim it is enabled.
 
-```text
-UI -> Use Cases -> Domain Ports <- Data and Platform Adapters
-```
-
-This keeps the scanner logic easier to test and prevents Android APIs from leaking into the core
-domain model.
-
-## 8. Backend Architecture
-
-```text
-main.py
-  ASGI entry point.
-
-app/domain/
-  Pure models such as Signature and Detection.
-
-app/application/
-  Services and repository interfaces.
-
-app/infrastructure/
-  SQLite implementation.
-
-app/presentation/
-  FastAPI routes, schemas, validation, and HTTP concerns.
-
-templates/
-  HTML dashboard.
-```
-
-Backend dependency direction:
-
-```text
-Presentation/API -> Application Services -> Domain <- Infrastructure
-```
-
-This makes it easier to replace SQLite with PostgreSQL later without rewriting the API or domain
-logic.
-
-## 9. Security Model
-
-### What We Protect
-
-- Signature database integrity.
-- User files during quarantine.
-- Detection telemetry.
-- Backend dashboard data.
-- Device identity and privacy.
-
-### Current Protections
-
-- No real malware samples are included.
-- EICAR is used as a safe test file.
-- File contents are not uploaded.
-- Quarantine happens inside app-private storage.
-- Quarantine copy is encrypted.
-- Backend validates telemetry fields.
-- Optional API key can protect telemetry.
-- Backend dashboard is intended for local/demo use.
-
-### Main Risks
-
-| Risk | Why It Matters | Current / Future Mitigation |
-|---|---|---|
-| Signature tampering | Bad signatures can hide malware or create false positives | Versioning now, signed bundles later |
-| Fake telemetry | Attackers could pollute dashboard data | Validation now, auth/rate limiting later |
-| Unsafe quarantine | Bad quarantine can lose files or leave threats active | Copy before delete, encrypted storage |
-| Privacy leakage | File paths and metadata may expose user information | No file uploads, minimize telemetry |
-| Dashboard exposure | Detection data should not be public | Keep local now, add auth before deployment |
-| Backend downtime | App may not sync latest signatures | Keep bundled/cached signatures |
+---
 
 ## 10. Demo Flow With EICAR
 
-EICAR is a safe antivirus test string. It is not real malware.
-
-Create the EICAR file inside the emulator:
+EICAR is the industry-standard antivirus **test string** — safe, not malware, recognised by every
+real engine for exactly this purpose.
 
 ```powershell
-.\adb.exe shell "mkdir -p /sdcard/Download; printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}`$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!`$H+H*' > /sdcard/Download/eicar.txt"
+adb shell "mkdir -p /sdcard/Download; printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}`$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!`$H+H*' > /sdcard/Download/eicar.txt"
+adb shell "wc -c /sdcard/Download/eicar.txt"   # should be ~68 bytes, no trailing newline
 ```
 
-Then:
-
-1. Start the backend.
-2. Open the Android app.
-3. Sync signatures.
-4. Choose the Downloads folder.
-5. Run scan.
-6. Confirm `EICAR-Test-File` is detected.
-7. Open dashboard:
-
-```text
-http://127.0.0.1:8123/dashboard
-```
-
-Expected result:
-
-```text
-1 threat found
-EICAR-Test-File detected
-file quarantined
-detection visible in dashboard
-```
-
-## 11. What Is MVP and What Is Not
-
-### Implemented MVP Slice
-
-- Android scanner prototype.
-- Folder-based scanning.
-- MD5 and SHA-256 signature matching.
-- Signature sync from backend.
-- Quarantine flow.
-- Telemetry pipeline.
-- Dashboard.
-- Architecture and threat model documentation.
-- APK Static Analysis.
-- Manifest Permission Analysis.
-- Component / Attack Surface Analysis.
-- Heuristic Risk Scoring.
-
-### Not Fully Implemented Yet
-
-- 10,000+ production signatures.
-- Real-time system-wide file monitoring.
-- PostgreSQL production backend.
-- Delta signature updates.
-- React/Vue admin dashboard.
-- TensorFlow Lite zero-day detection.
-- VPN/network protection.
-- Enterprise fleet management.
-
-### Planned Static Analysis Features
-
-- Static String Extraction from `classes.dex` and assets.
-- Static API Pattern Detection.
-- Rule-Based Multi-condition Heuristic Detection.
-- Package Event Monitoring.
-- DEX analysis.
-- YARA-like rules.
-- ML-based malware classification.
-
-## 12. Local APK Static Analysis Pipeline
-
-AVEngine now supports local APK static analysis as a separate feature from hash-based threat
-scanning.
-
-Important behavior:
-
-- APKs are analyzed locally on the Android device.
-- APK files are not installed.
-- APK files are not executed.
-- APK contents are not uploaded.
-- APK analysis does not create `ScanMatch`.
-- APK analysis does not trigger quarantine.
-- APK analysis does not send backend telemetry.
+Then: **Scan → APK scanner → Choose a file to scan → eicar.txt**. It detects, and you can
+quarantine it from that screen. The detection appears on `/dashboard`.
 
-The app reads APK metadata and permissions using Android `PackageManager` after copying the APK
-content URI to a temporary cache file.
+Windows Defender may block creating EICAR on the host — create it inside the emulator instead.
 
-The APK analysis feature includes:
+---
 
-- APK Static Analysis.
-- Manifest Permission Analysis.
-- Component / Attack Surface Analysis.
-- Heuristic Risk Scoring.
-- Verdict Classification.
-- Scan Report Generation.
-
-### APK Analysis Flow
-
-```text
-User selects folder
--> taps Analyze APKs
--> scanner finds .apk files
--> analyzer copies each APK to cache
--> PackageManager parses AndroidManifest metadata
--> permissions are scored
--> exported components are listed
--> local report is shown in the app
--> temp APK copy is deleted
-```
+## 11. Important Android Limitation
 
-### Risk Scoring
+**Read this before promising anyone real-time protection.**
 
-Permission-based heuristic scoring can only produce:
+The brief asks for monitoring of `/data/app/`, Downloads and external storage via inotify/fanotify,
+"with immediate interception". This app does **not** do that, and cannot.
 
-- `CLEAN`
-- `SUSPICIOUS`
-- `HIGH_RISK`
+It is not an Android impossibility — the brief's own Description specifies "a **signed
+system-level application** with a lightweight scanning daemon, a real-time file system monitor".
+That deployment tier is where filesystem interception becomes reachable. What is out of reach is
+*getting there*: it needs platform signing keys from the device vendor, a device-owner/enterprise
+deployment, root, or vendor/ROM cooperation. None were available, so the project was scoped to a
+normal user-installed APK.
 
-It must never produce:
+The honest ceiling at that tier:
 
-- `MALICIOUS`
+- `PACKAGE_ADDED` tells us about a new app **after** the install completes. We hash it and alert.
+  We never prevent it.
+- We cannot touch another app's APK in `/data/app/`, so we cannot auto-quarantine an installed app
+  — remediation is an `ACTION_DELETE` intent the user confirms.
+- A file picked via `GetContent` is read-only, so quarantine vaults an encrypted **copy**.
 
-`MALICIOUS` is reserved only for known MD5/SHA-256 hash or signature matches.
+**This shapes the vocabulary, and it is not optional.** Installs are "vetted"; threats are
+"detected"; nothing is ever "blocked". If you find UI text claiming otherwise, that is a bug —
+telling a user malware was blocked when it is installed and running is the worst failure this
+project can have.
 
-Current scoring rules:
+---
 
-| Signal | Score | Reason |
-|---|---:|---|
-| `READ_SMS` or `SEND_SMS` | 25 | Uses SMS permissions |
-| `RECEIVE_BOOT_COMPLETED` | 25 | Starts on boot |
-| `SYSTEM_ALERT_WINDOW` | 20 | Uses overlay permission |
-| `REQUEST_INSTALL_PACKAGES` | 20 | Can install other apps |
-| `BIND_ACCESSIBILITY_SERVICE` | 35 | Uses accessibility service |
-| `READ_CONTACTS` | 15 | Reads contacts |
-| `READ_CALL_LOG` | 20 | Reads call logs |
+## 12. How New Team Members Should Work
 
-Score is capped at `100`.
+### If you work on Android
 
-Verdict mapping:
+- Build and test from `android-app/`: `./gradlew assembleDebug`, `./gradlew testDebugUnitTest`.
+  Gradle reports `BUILD SUCCESSFUL` with everything `UP-TO-DATE` when nothing changed — add
+  `--rerun-tasks` to force a real run, and read `app/build/test-results/` for real counts.
+- Keep Android APIs out of anything you want tested. The engine is only testable where it avoids
+  them — that is why `BundleVerifier`'s crypto is split into a pure-JVM `Ecdsa` object.
+- Never claim in the UI what the platform did not do (Section 11).
+- Never render invented data as device history. If there is nothing, show nothing.
 
-```text
-0-39   = CLEAN
-40-79  = SUSPICIOUS
-80-100 = HIGH_RISK
-```
+### If you work on the backend
 
-## 13. Important Android Limitation
+- Respect the layering: `domain/` imports nothing framework-y; `application/` defines Protocols;
+  `infrastructure/` implements them; `presentation/` is FastAPI only.
+- Tests: `cd backend && .venv/Scripts/python.exe -m unittest discover -s tests`.
 
-The PDF asks for real-time monitoring of locations such as:
+### If you work on signatures
 
-```text
-/data/app/
-Downloads
-external storage
-```
+- Edit `signatures.yaml`, **bump `version`**, run `generate.py`. Both bundle copies must stay in
+  sync — nothing but that manual step keeps them aligned.
+- Never commit `backend/signing_key.pem`. Rotating it invalidates every deployed APK.
 
-On modern Android, a normal user-installed app cannot fully intercept every system file write or
-monitor protected app directories.
+### If you change the signing format
 
-True real-time protection requires one of these deployment models:
-
-- Signed system app.
-- Device-owner enterprise deployment.
-- Rooted/lab research device.
-- Vendor/ROM-level privileged permissions.
-
-For this repo, the honest MVP path is:
-
-1. Build a strong user-space scanner.
-2. Support user-approved folders.
-3. Add scheduled/background scans later.
-4. Document that true real-time interception requires privileged deployment.
-
-## 14. How New Team Members Should Work
-
-### If You Work on Android
-
-Start with:
-
-```text
-android-app/app/src/main/java/com/avengine/antivirus/
-```
-
-Understand these first:
-
-1. `ui/MainActivity.kt`
-2. `domain/usecase/ScanFolderUseCase.kt`
-3. `domain/usecase/HandleThreatUseCase.kt`
-4. `platform/AndroidFileScanner.kt`
-5. `platform/AndroidQuarantineRepository.kt`
-6. `domain/usecase/AnalyzeApkUseCase.kt`
-7. `domain/usecase/PermissionRiskScorer.kt`
-8. `platform/AndroidApkAnalyzer.kt`
-9. `data/repository/BackendTelemetryReporter.kt`
-
-### If You Work on Backend
-
-Start with:
-
-```text
-backend/main.py
-backend/app/presentation/api.py
-backend/app/application/services.py
-backend/app/infrastructure/sqlite_repositories.py
-```
-
-Understand:
-
-1. How `/signatures` returns signature bundles.
-2. How `/telemetry` receives detection reports.
-3. How SQLite stores detections.
-4. How `/dashboard` renders telemetry.
-
-### If You Work on Signatures
-
-Start with:
-
-```text
-signatures/signatures.yaml
-signatures/generate.py
-```
-
-Workflow:
-
-1. Edit YAML.
-2. Increase bundle version.
-3. Run generator.
-4. Verify both JSON outputs changed.
-5. Test Android sync.
-
-## 15. Recommended Next Features
-
-The next feature track after local APK metadata and permission scoring is:
-
-```text
-Deeper APK Static Analysis + Rule-Based Risk Detection
-```
-
-Why:
-
-Hash matching detects known malicious files. APK static analysis adds local inspection of unknown
-APK files without installing, executing, or uploading them.
-
-Example suspicious signals:
-
-- `READ_SMS`
-- `SEND_SMS`
-- `SYSTEM_ALERT_WINDOW`
-- `REQUEST_INSTALL_PACKAGES`
-- `RECEIVE_BOOT_COMPLETED`
-
-Example output:
-
-```json
-{
-  "verdict": "suspicious",
-  "risk_score": 70,
-  "reasons": [
-    "Uses SMS permissions",
-    "Starts on boot",
-    "Uses overlay permission"
-  ]
-}
-```
-
-Next improvements should be static string extraction, API pattern detection, and multi-condition
-heuristic rules.
-
-## 16. One-Sentence Project Summary
-
-Android Antivirus Engine is a clean-architecture Android and FastAPI prototype that scans selected
-Android folders, matches files against MD5/SHA-256 threat signatures, quarantines detections,
-reports privacy-safe telemetry, and displays results in a backend dashboard.
+`BundleVerifierTest` pins a real backend-produced signature. If Python and Java ever drift on DER
+encoding, sync would break **only on a real device** — that test is what catches it on your
+machine instead. Regenerate the fixture after `keygen.py --force`.

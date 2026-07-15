@@ -1,57 +1,76 @@
 # Architecture & Threat Model — AVEngine (Project 4: Android Antivirus Engine)
 
 **Deliverable:** D1 — Architecture & Threat Model Document
-**Status:** Day 1
 **Scope:** Android scanner app + FastAPI backend + signature pipeline, as they exist in this repository today.
 
 This document is written directly against the current source tree. Every claim of "implemented"
-points to a real file and line. Anything not present in code is explicitly marked **Missing** or
+points to a real file. Anything not present in code is explicitly marked **Missing** or
 **Planned** — nothing here is aspirational unless labeled as such.
+
+> **Revision note.** An earlier version of this document described the `com.avengine.antivirus`
+> module (`ScanFolderUseCase`, `AndroidFileScanner`, Retrofit `ApiClient`, …) that commit
+> `4abdb04` deleted and replaced with the `com.sentinel.antivirus` app. Those classes no longer
+> exist; the document was rewritten against the real tree. Claims below were re-verified by
+> reading the current source, not carried over.
 
 ---
 
 ## 1. Executive Summary
 
 AVEngine is a working prototype of an Android antivirus engine plus a companion backend. The
-Android app lets a user pick a folder, hashes files with MD5 and SHA-256, matches those hashes
-against a signature bundle, encrypts and removes matches into a local quarantine, and reports
-detection metadata to a backend. The backend stores that telemetry in SQLite and renders a simple
-server-side dashboard.
+Android app enumerates installed apps, hashes APKs and user-picked files with MD5 and SHA-256,
+matches those hashes against a ~13k-entry signature bundle, encrypts matches into a local
+quarantine vault, and reports detection metadata to a backend. The backend stores that telemetry
+in SQLite and renders a server-side dashboard.
 
-The system is a **hash-signature scanner**, not a heuristic or behavioral engine, and it is an
-**on-demand, user-space scanner**, not a real-time file-system monitor — both are deliberate scope
-decisions documented in `docs/mvp-status.md` and confirmed by reading the scan and detection code.
+Detection is **hash-signature matching**. A separate permission/behavior **risk score** ranks
+installed apps but never produces a detection on its own. There is **no real-time file-system
+monitor**: the app learns about a new package only from `ACTION_PACKAGE_ADDED`, which fires after
+the install completes, so it can detect but never prevent. These are deliberate scope decisions —
+see `docs/mvp-status.md`.
 
-Security posture today is "demo-safe, not production-safe": encryption at rest for quarantine is
-real and correctly implemented (AES-GCM + Android Keystore), but backend authentication is
-opt-in and off by default, the dashboard has no login, and signature bundles are not signed or
-verified. These are called out in detail in Sections 13–14.
+Security posture today is "demo-safe, not production-safe". Real and correctly implemented:
+AES-GCM + Android Keystore quarantine encryption, and ECDSA P-256 signature-bundle verification
+(added after the first revision of this document — see Sections 6 and 13). Still open: backend
+authentication is opt-in and off by default, the dashboard has no login, and transport is
+cleartext HTTP. See Sections 13–14.
 
 ---
 
 ## 2. Current Implementation Scope
 
 **Implemented and verified in code:**
-- On-demand folder scan via Android Storage Access Framework (SAF).
-- MD5 + SHA-256 hashing, single pass per file.
-- Hash-based signature matching (SHA-256 primary, MD5 fallback).
-- AES-GCM encrypted quarantine using Android Keystore-backed keys.
-- Detection telemetry POST to backend, with optional API-key gate.
+- Installed-app enumeration via `PackageManager` (`data/AppCatalog.kt`).
+- Full-device scan: hashes every installed APK and matches it (`data/DeviceScanner.kt`).
+- On-demand folder scan via Storage Access Framework (`data/StorageScanner.kt`).
+- Single-file scan with APK metadata parsing (`data/ApkScanner.kt`).
+- MD5 + SHA-256 hashing, single pass per file (`data/Hashing.kt`).
+- Hash-based signature matching, SHA-256 primary / MD5 fallback (`data/SignatureDb.kt`).
+- Permission + service risk scoring over real app data (`data/RiskEngine.kt`).
+- Post-install detection via `ACTION_PACKAGE_ADDED` (`service/PackageInstallReceiver.kt`).
+- AES-GCM encrypted quarantine using Android Keystore-backed keys (`data/Quarantine.kt`).
+- **ECDSA P-256 signature-bundle verification** (`data/BundleVerifier.kt`,
+  `backend/app/infrastructure/signing.py`).
+- Detection telemetry POST to backend, with optional API-key gate (`data/Backend.kt`).
 - Cloud signature sync (full bundle replace, version-gated).
 - Server-rendered admin dashboard (device status + detection log).
 - Security response headers on all backend responses.
 - Strict Pydantic input validation on the telemetry endpoint.
 
 **Explicitly out of scope for this MVP (per `docs/mvp-status.md`):**
-- Real-time file-system monitoring (inotify/fanotify) — requires system/privileged app status Android does not grant to a normal APK.
-- Heuristic, behavioral, or static/dynamic malware analysis — hash matching only.
-- Production-scale signature set — 4 demo entries today, not the "10,000+" target.
-- Delta/incremental signature updates — full bundle re-sync only.
+- Real-time file-system monitoring (inotify/fanotify) and install *prevention* — the brief assumes
+  a signed system-level app; this is a normal user-installed APK, so the honest ceiling is
+  post-install detection.
+- Dynamic/behavioral analysis (API hooking, runtime instrumentation) — static hashing plus
+  manifest-derived risk scoring only.
+- On-device ML zero-day classification.
 
 **Not yet built (gaps, not scope decisions) — detailed in Section 14:**
-- Signature bundle signing/verification.
 - Mandatory backend authentication.
 - Dashboard authentication/RBAC.
+- HTTPS enforcement.
+- Delta/incremental signature updates — full bundle re-sync only.
+- Scheduled/background sync — sync is a manual tap.
 - Rate limiting, replay protection, audit logging.
 
 ---
@@ -62,66 +81,84 @@ verified. These are called out in detail in Sections 13–14.
 AVEngine/
 ├── android-app/app/src/main/
 │   ├── AndroidManifest.xml
-│   ├── assets/signatures.json                 (bundled signature snapshot)
-│   └── java/com/avengine/antivirus/
-│       ├── domain/model/       Signature.kt, ScanModels.kt
-│       ├── domain/ports/       FileScanner.kt, SignatureRepository.kt,
-│       │                       QuarantineRepository.kt, TelemetryReporter.kt
-│       ├── domain/usecase/     ScanFolderUseCase.kt, HandleThreatUseCase.kt,
-│       │                       SyncSignaturesUseCase.kt
-│       ├── data/network/       ApiClient.kt, ApiService.kt
-│       ├── data/repository/    AndroidSignatureRepository.kt, BackendTelemetryReporter.kt
-│       ├── platform/           AndroidFileScanner.kt, AndroidQuarantineRepository.kt
-│       └── ui/                 MainActivity.kt
+│   ├── assets/signatures.json                 (bundled signature snapshot, ~13k entries)
+│   ├── assets/signing_key.pub                 (public key for bundle verification)
+│   └── java/com/sentinel/antivirus/
+│       ├── MainActivity.kt      screen stack, bottom nav, Nav implementation
+│       ├── core/                Prefs.kt, Ui.kt (view DSL), LinkScanner.kt
+│       ├── data/                AppCatalog, Hashing, SignatureDb, BundleVerifier,
+│       │                        Backend, DeviceScanner, ApkScanner, StorageScanner,
+│       │                        Quarantine, RiskEngine, ProtectionLog, Models, SampleData
+│       ├── service/             ProtectionService, PackageInstallReceiver,
+│       │                        FloatingShieldService
+│       └── ui/                  Navigator.kt (Screen graph + Nav), RingView.kt,
+│                                screens/ (one builder per screen)
 ├── backend/
 │   ├── main.py                                (ASGI entrypoint only)
 │   ├── db.py                                  (legacy compatibility shim over SQLiteStore)
+│   ├── signing_key.pem                        (gitignored — bundle signing private key)
 │   ├── app/
 │   │   ├── domain/models.py
 │   │   ├── application/ports.py, services.py
-│   │   ├── infrastructure/sqlite_repositories.py
+│   │   ├── infrastructure/sqlite_repositories.py, signing.py
 │   │   └── presentation/api.py, schemas.py
 │   ├── templates/dashboard.html
 │   ├── signatures.json                        (generated, not hand-edited)
 │   ├── avengine.db                             (gitignored, local SQLite file)
-│   └── tests/test_application_services.py
+│   └── tests/test_application_services.py, test_signing.py
 ├── signatures/
-│   ├── signatures.yaml                        (source of truth)
-│   └── generate.py                             (writes both signatures.json copies)
+│   ├── signatures.yaml                        (curated source of truth)
+│   ├── imported.json                          (bulk MalwareBazaar feed)
+│   ├── import_bazaar.py                       (writes imported.json)
+│   ├── keygen.py                              (generates the signing keypair)
+│   └── generate.py                             (merges both, writes signatures.json ×2)
 └── docs/
-    ├── mvp-status.md
-    └── clean-architecture.md
 ```
 
-Both `android-app` and `backend` independently follow the same Clean Architecture direction:
-domain (pure) → application/use-cases → infrastructure/platform adapters → presentation/UI. This
-is documented in `docs/clean-architecture.md` and confirmed by reading every layer's source.
+**The backend follows Clean Architecture; the Android app does not.** The backend has a real
+domain → application → infrastructure/presentation dependency direction (Section 5). The Android
+app is organised by technical role (`core` / `data` / `service` / `ui`) with no domain layer, no
+ports, and no use-case objects: screens call `data/` singletons directly, and `MainActivity`
+implements the `Nav` interface that screens depend on. That is a reasonable shape at this size,
+but it should not be described as Clean Architecture.
 
 ---
 
 ## 4. Android App Architecture
 
-Dependency direction: `ui → data/platform → domain` (domain has no Android or network imports).
+Dependency direction: `ui → data → platform APIs`. There is no domain layer; `data/` objects call
+Android APIs directly.
 
 | Layer | File(s) | Responsibility |
 |---|---|---|
-| `domain/model` | `Signature.kt`, `ScanModels.kt` | Pure data: `Signature`, `SignatureBundle`, `ScannedFile`, `ScanMatch`, `QuarantineResult`, `ThreatHandlingResult` |
-| `domain/ports` | `FileScanner.kt`, `SignatureRepository.kt`, `QuarantineRepository.kt`, `TelemetryReporter.kt` | Interfaces domain use cases depend on, implemented by `data/`/`platform/` |
-| `domain/usecase` | `ScanFolderUseCase.kt`, `HandleThreatUseCase.kt`, `SyncSignaturesUseCase.kt` | Orchestration logic, no Android APIs |
-| `data/network` | `ApiClient.kt`, `ApiService.kt` | Retrofit + OkHttp + kotlinx.serialization client, DTOs |
-| `data/repository` | `AndroidSignatureRepository.kt`, `BackendTelemetryReporter.kt` | Adapts network DTOs to domain models; SharedPreferences signature cache |
-| `platform` | `AndroidFileScanner.kt`, `AndroidQuarantineRepository.kt` | SAF-based file access, hashing, AES-GCM quarantine, notifications |
-| `ui` | `MainActivity.kt` | Manual dependency wiring (`wireDependencies()`), button-driven scan/sync |
+| `core` | `Prefs.kt`, `Ui.kt`, `LinkScanner.kt` | SharedPreferences store; programmatic view DSL; offline URL heuristics |
+| `data` (models) | `Models.kt`, `SampleData.kt` | `AppInfo`, `Signature`, `SigMatch`, `ServiceInfo`, `Weight`; fallback dataset + scoring weights |
+| `data` (engine) | `Hashing.kt`, `SignatureDb.kt`, `RiskEngine.kt` | One-pass MD5+SHA-256; hash→signature index; weighted risk scoring |
+| `data` (sources) | `AppCatalog.kt`, `DeviceScanner.kt`, `ApkScanner.kt`, `StorageScanner.kt` | `PackageManager` enumeration; full-device, single-file and SAF-tree scans |
+| `data` (response) | `Quarantine.kt`, `ProtectionLog.kt` | AES-GCM vault + records; persistent protection event feed |
+| `data` (network) | `Backend.kt`, `BundleVerifier.kt` | `HttpURLConnection` client (no Retrofit); ECDSA bundle verification |
+| `service` | `ProtectionService.kt`, `PackageInstallReceiver.kt`, `FloatingShieldService.kt` | Foreground service; post-install hashing; overlay link scanner |
+| `ui` | `Navigator.kt`, `screens/`, `RingView.kt` | `Screen` graph + `Nav` interface; one builder function per screen |
 
-There is no DI framework (Hilt/Koin) — `MainActivity.wireDependencies()`
-(`android-app/app/src/main/java/com/avengine/antivirus/ui/MainActivity.kt:62-74`) manually
-constructs every use case and adapter. This is fine at current scale but doesn't scale past a
-single-screen app.
+There is no DI framework and no wiring layer — `data/` objects are Kotlin `object` singletons,
+initialised with a `Context` in `MainActivity.onCreate` (`Prefs.init`, `Quarantine.init`,
+`ProtectionLog.init`, `AppCatalog.load`). Simple at this scale; it makes the engine harder to
+unit-test, which is why `SignatureDb`/`RiskEngine` tests run against the compiled-in fallback and
+`BundleVerifier`'s crypto is split into a pure-JVM `Ecdsa` object.
 
 **Manifest posture** (`android-app/app/src/main/AndroidManifest.xml`):
-- Permissions: `INTERNET`, `POST_NOTIFICATIONS` (lines 5-6).
-- `android:allowBackup="false"` (line 9) — quarantine/signature data excluded from Android auto-backup.
-- `android:usesCleartextTraffic="true"` (line 12) — plaintext HTTP allowed app-wide, commented in the manifest itself as temporary for reaching the dev backend over `10.0.2.2`.
+- Permissions: `INTERNET`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_SPECIAL_USE`, `SYSTEM_ALERT_WINDOW`, `QUERY_ALL_PACKAGES`.
+- `QUERY_ALL_PACKAGES` is required to enumerate every installed app for analysis and would need a
+  Play policy declaration before publishing.
+- `android:allowBackup="false"` — quarantine records and the passcode hash are excluded from
+  Android auto-backup. (The vault ciphertext is unreadable off-device regardless: its Keystore key
+  is never backed up.)
+- `android:usesCleartextTraffic="true"` — plaintext HTTP allowed app-wide, commented in the
+  manifest itself as temporary for reaching the dev backend over `10.0.2.2`.
+- Only `MainActivity` is exported (launcher). Both services are `exported="false"`.
+- `PackageInstallReceiver` is **registered at runtime** by `ProtectionService`, not in the
+  manifest — `PACKAGE_ADDED` is not delivered to manifest-declared receivers on modern Android.
 
 ---
 
@@ -156,90 +193,135 @@ db.py          Legacy compatibility wrapper, delegates to the same SQLiteStore
 
 ## 6. Signature Engine Architecture
 
-Single source of truth: `signatures/signatures.yaml` — currently `version: 2`, 4 entries: one real
-EICAR test signature and three fabricated "dummy-*" demo entries for trojan/PUA/spyware categories
-(`signatures/signatures.yaml:14-39`).
+Two sources, merged by `signatures/generate.py`:
 
-`signatures/generate.py`:
-- Validates each entry's hash format: 32-hex MD5 / 64-hex SHA256, **or** a `dummy-*`-prefixed
-  string as an explicit demo escape hatch (lines 21-22, 49-52).
-- Writes the **same** JSON bundle to two locations: `backend/signatures.json` and
-  `android-app/app/src/main/assets/signatures.json` (lines 19-20, 43-46) — this is the only place
-  the two copies are kept in sync, and it is a manual step (`python generate.py`), not triggered
-  by CI or a build hook.
+- `signatures/signatures.yaml` — curated, `version: 3`, 4 entries: one real EICAR test signature
+  and three fabricated `dummy-*` demo entries for trojan/PUA/spyware categories.
+- `signatures/imported.json` — 13,325 real Android malware hashes (apk/dex/jar) pulled from the
+  MalwareBazaar CSV dump by `signatures/import_bazaar.py`. **Hashes and metadata only — no
+  samples are ever downloaded.**
 
-Backend load path: `SQLiteStore._load_signature_bundle()`
-(`backend/app/infrastructure/sqlite_repositories.py:193-215`) reads `backend/signatures.json` on
-startup and only replaces the `signatures` table if `bundle_meta.version` differs from the file's
-version.
+Merged total: **13,329 signatures**, satisfying the brief's 10,000+ MVP target. Curated entries
+win on a SHA-256 collision, and `generate.py` dedupes by SHA-256 (required: the backend's
+`signatures` table uses `sha256` as PRIMARY KEY).
 
-Android load path: `AndroidSignatureRepository.currentBundle()`
-(`android-app/.../data/repository/AndroidSignatureRepository.kt:21-30`) reads from a SharedPreferences
-cache, falling back to the bundled `assets/signatures.json` on first launch and seeding the cache
-from it.
+`generate.py` validates each entry's hash format (32-hex MD5 / 64-hex SHA-256, **or** a
+`dummy-*`-prefixed string as an explicit demo escape hatch) and writes the **same** JSON bundle to
+`backend/signatures.json` and `android-app/app/src/main/assets/signatures.json`. This is the only
+thing keeping the two copies in sync, and it is a manual step — not CI or a build hook.
 
-**Gap:** the `dummy-*` hash escape hatch exists in both `generate.py` and the backend's
-`DetectionIn` validator (`backend/app/presentation/schemas.py:10-11, 29, 39`). It is intentional
-for demo purposes but is effectively a validation bypass and must not reach a non-demo deployment
-without removal or environment-gating.
+**Bundle signing** (`signatures/keygen.py`, `backend/app/infrastructure/signing.py`,
+`android-app/.../data/BundleVerifier.kt`):
+- `keygen.py` generates an ECDSA **P-256** keypair. Private half → `backend/signing_key.pem`
+  (gitignored); public half → `assets/signing_key.pub`, compiled into the APK.
+- P-256 rather than Ed25519 because the platform JCA only gained Ed25519 at API 33 and `minSdk`
+  is 24.
+- `GET /signatures` serves pre-serialized bytes and signs *those exact bytes*, returning the
+  detached signature in the `X-Signature` header (plus `X-Signature-Key-Id`). Signing the wire
+  bytes rather than a re-serialization removes any chance of the two sides disagreeing about JSON
+  formatting.
+- The device verifies the received bytes before parsing and **fails closed**: no signature, no
+  key, bad key, or mismatch all reject the bundle. A rejected bundle surfaces as "Sync blocked",
+  distinct from "backend unreachable", so tampering is never mistaken for a network blip.
+
+Backend load path: `SQLiteStore._load_signature_bundle()` reads `backend/signatures.json` on
+startup and only replaces the `signatures` table if `bundle_meta.version` differs.
+
+Android load path: `SignatureDb.load()` parses the bundled `assets/signatures.json`, then lets a
+previously synced bundle in `filesDir` override it if its version is `>=`. Parsing ~2.5 MB of JSON
+is done off the main thread and once per process; matching uses SHA-256/MD5 hash maps rather than
+a scan.
+
+**Gaps:**
+- The `dummy-*` hash escape hatch exists in both `generate.py` and the backend's `DetectionIn`
+  validator (`backend/app/presentation/schemas.py`). Intentional for demo purposes, but it is
+  effectively a validation bypass and must not reach a non-demo deployment without removal or
+  environment-gating.
+- `import_bazaar.py` **guesses** category/severity from the MalwareBazaar signature string, and
+  falls back to `trojan` / `high` when nothing matches. ~48% of dump rows are unnamed, so a large
+  share of the imported corpus carries a default label rather than an evidenced one. The hash
+  match itself is sound; the *category and severity shown next to it* are low-confidence.
+- Bundles are re-read from SQLite, re-serialized and re-signed on **every** `GET /signatures` —
+  ~2.5 MB per request, uncached.
 
 ---
 
 ## 7. Runtime Flows
 
-### 7.1 On-demand scan flow
-1. User taps "pick folder" → `ActivityResultContracts.OpenDocumentTree()`, app takes a persistable
-   URI permission (`MainActivity.kt:36-46`).
-2. User taps "scan" → `ScanFolderUseCase.scan()` (`domain/usecase/ScanFolderUseCase.kt:11-33`)
-   loads the current signature bundle and builds SHA256/MD5 lookup maps.
-3. `AndroidFileScanner.scan()` (`platform/AndroidFileScanner.kt:14-18`) recurses the SAF
-   `DocumentFile` tree on `Dispatchers.IO`, depth-capped by `MAX_SCAN_DEPTH` (line 25), hashing
-   each file once for both MD5 and SHA-256.
+### 7.1 Scan flows
+
+There are three, all hashing with `Hashing.hash()` (one pass, MD5 + SHA-256) and matching with
+`SignatureDb.match()`:
+
+1. **Full-device scan** (`DeviceScanner.run`, Scan screen): iterates `AppCatalog.apps`, hashes each
+   app's APK at `srcDir`, writes `sig`/`sha256` back onto the `AppInfo` so the whole UI reflects
+   the result. Reports every match via telemetry unless the app is on the local ignore list.
+2. **Folder scan** (`StorageScanner.scan`, Storage screen): user grants a tree via
+   `ActivityResultContracts.OpenDocumentTree()`; walks it iteratively (explicit stack, not
+   recursion), hashing every `apk/apks/xapk/dex/jar/zip`, capped at `MAX_FILES = 500`.
+3. **Single-file scan** (`ApkScanner.scan`, APK screen): user picks any file via `GetContent`;
+   copied to a cache temp file (needed for both hashing and `getPackageArchiveInfo`), hashed,
+   parsed for APK metadata when valid, then matched. An EICAR test file detects end-to-end here.
+
+All three run on a background `Thread` and call `SignatureDb.load()` first, which blocks until the
+bundle is parsed.
 
 ### 7.2 Threat detection flow
-- `ScanFolderUseCase.scan()` maps each hashed file against the bundle: SHA-256 match checked
-  first, MD5 checked only as a fallback (`ScanFolderUseCase.kt:16-32`). A match produces a
-  `ScanMatch` carrying which hash type matched.
+- `SignatureDb.match()` checks SHA-256 first (stronger identifier), MD5 only as a fallback,
+  against pre-built hash maps. A match returns a `SigMatch` carrying which hash type matched.
+- `RiskEngine.scoreOf()` separately scores each app from `SampleData.WEIGHTS` (base 3, capped at
+  100). A signature match contributes +30. **The score never produces a detection by itself** —
+  it only ranks and colours the UI.
 
-### 7.3 Quarantine / handling flow
-1. `HandleThreatUseCase.handle()` (`domain/usecase/HandleThreatUseCase.kt:12-17`) calls
-   `AndroidQuarantineRepository.quarantine()`.
-2. That method (`platform/AndroidQuarantineRepository.kt:33-59`) opens the file via
-   `ContentResolver`, AES/GCM-encrypts it with a key generated/retrieved from Android Keystore
-   (`getOrCreateKey()`, lines 74-91), writes IV-prefixed ciphertext into an app-private
-   `quarantine/` directory, then deletes the original via `DocumentFile.delete()`.
-3. Outcome is captured explicitly, not assumed: `QuarantineResult(copied, originalDeleted, reason)`
-   distinguishes "copy failed" from "encrypted but original delete failed" (lines 42-58); the
-   `quarantined` flag is only true if **both** steps succeeded (`ScanModels.kt:22-23`).
-4. On success, a local notification is shown, gated on the `POST_NOTIFICATIONS` runtime permission
-   for API 33+ (`AndroidQuarantineRepository.kt:93-111`).
-5. `HandleThreatUseCase` derives a verdict (`"quarantined"` or `"flagged"`) and always calls the
-   telemetry reporter next, regardless of quarantine success (`HandleThreatUseCase.kt:13-15`).
+### 7.3 Post-install detection flow
+1. `ProtectionService` (foreground service) registers `PackageInstallReceiver` at runtime for
+   `PACKAGE_ADDED` / `PACKAGE_REPLACED`.
+2. On receipt, the receiver calls `goAsync()` and moves to a worker thread — `onReceive` runs on
+   the main thread and blocking there is an ANR — then hashes the new APK and matches it.
+3. On a match: records a `ProtectionEvent`, posts a high-priority notification, and reports
+   telemetry with verdict `flagged`.
+4. **This is detection, not prevention.** `PACKAGE_ADDED` fires *after* the install completes, so
+   the app is already on the device and able to run. The UI vocabulary reflects this: installs are
+   "vetted", threats are "detected", never "blocked".
 
-### 7.4 Telemetry reporting flow
-1. `BackendTelemetryReporter.report()` (`data/repository/BackendTelemetryReporter.kt:22-38`) builds
-   a `DetectionReport` (device ID from `Settings.Secure.ANDROID_ID`, hashes, filename, signature
-   metadata, verdict) and POSTs to `/telemetry`, wrapped in `runCatching` with **no retry and no
-   failure surfaced to the use case** — a failed POST is silently dropped.
-2. Backend `POST /telemetry` (`backend/app/presentation/api.py:53-64`) validates the body against
-   `DetectionIn` (`presentation/schemas.py:14-41`: length caps, hash-format regex, literal
-   `verdict`/`matched_hash_type` enums) and requires `_require_api_key` (line 56).
-3. `_require_api_key` (`api.py:98-104`) is **opt-in**: if `AVENGINE_API_KEY` is unset, the check
-   returns immediately with no verification; if set, it does a constant-time comparison
-   (`hmac.compare_digest`) against `X-API-Key`.
-4. On success, `TelemetryService.record_detection()` persists via `SQLiteStore.add()`
-   (`infrastructure/sqlite_repositories.py:91-111`).
+### 7.4 Quarantine / handling flow
+1. `MainActivity.quarantineScannedFile()` calls `Quarantine.quarantine()` on a worker thread.
+2. That opens the file via `ContentResolver`, AES/GCM-encrypts it with a key generated in and
+   never leaving Android Keystore (`getOrCreateKey()`), and writes IV-prefixed ciphertext into an
+   app-private `quarantine/` directory. The IV prefix makes each blob self-describing.
+3. Removal of the original is attempted **only after** the copy is safely encrypted, via
+   `DocumentsContract.deleteDocument`, and the outcome is recorded, not assumed:
+   `QuarantineRecord.originalRemoved` distinguishes "vaulted and removed" from "vaulted, original
+   still present". A file picked via `GetContent` is handed over read-only, so deletion usually
+   fails — the UI says "original file still on device" rather than implying the threat is gone.
+4. Telemetry is reported with verdict `quarantined`.
 
-### 7.5 Signature generation / sync flow
-1. Maintainer edits `signatures/signatures.yaml`, bumps `version`, runs `python generate.py`
-   manually.
-2. `generate.py` validates every entry and writes both `backend/signatures.json` and
-   `android-app/.../assets/signatures.json` (see Section 6).
+**Gap:** there is no restore path. A false positive can be deleted from the vault but not put back.
+
+### 7.5 Telemetry reporting flow
+1. `Backend.reportDetection()` builds the `DetectionIn` payload (anonymous device UUID from
+   `Prefs.deviceId`, hashes, filename, signature metadata, verdict) and POSTs to `/telemetry`.
+   Failures are swallowed and return `false` — **no retry, no queue**, so a failed POST is
+   silently dropped and scans keep working offline.
+2. The device id is a **random UUID generated once and stored in SharedPreferences** — not
+   `ANDROID_ID` or any hardware identifier.
+3. Backend `POST /telemetry` validates the body against `DetectionIn` (length caps, hash-format
+   regex, literal `verdict`/`matched_hash_type` enums) and depends on `_require_api_key`.
+4. `_require_api_key` is **opt-in**: if `AVENGINE_API_KEY` is unset the check returns immediately;
+   if set it does a constant-time comparison (`hmac.compare_digest`) against `X-API-Key`.
+5. On success, `TelemetryService.record_detection()` persists via `SQLiteStore.add()`.
+
+### 7.6 Signature generation / sync flow
+1. Maintainer runs `import_bazaar.py` (optional, writes `imported.json`), edits
+   `signatures/signatures.yaml`, bumps `version`, runs `python generate.py` manually.
+2. `generate.py` merges + validates and writes both bundle copies (Section 6).
 3. Backend picks up the new bundle on next process start (`_load_signature_bundle`, version-gated).
-4. Android picks up the new bundle only when the user taps "sync," which calls
-   `SyncSignaturesUseCase.sync()` → `AndroidSignatureRepository.refreshFromBackend()`
-   (`AndroidSignatureRepository.kt:32-41`): calls `GET /signatures`, compares `version`, and only
-   overwrites the local cache if the version changed. This is a **full replace**, not a delta.
+4. Android picks it up **only when the user taps the dashboard's database card** — there is no
+   scheduler (no WorkManager/AlarmManager anywhere), so the brief's "daily incremental update" is
+   unmet on both counts: it is neither daily nor incremental.
+5. `Backend.fetchSignatures()` reads the exact response bytes, verifies the `X-Signature` header
+   via `BundleVerifier`, and only then parses. `SignatureDb.applyUpdate()` persists to `filesDir`
+   and activates it if the version is newer. This is a **full replace**, not a delta.
 
 ### 7.6 Dashboard/admin view flow
 1. Operator requests `GET /dashboard` (`backend/app/presentation/api.py:83-93`) — **no
@@ -260,7 +342,7 @@ The system has exactly two data-carrying edges crossing the Android ↔ Backend 
 
 - **Signature bundle, backend → Android**: `GET /signatures` returns the full `SignatureBundle`
   JSON. One-directional, pull-based, unauthenticated, unsigned.
-- **Detection telemetry, Android → backend**: `POST /telemetry` sends one `DetectionReport` per
+- **Detection telemetry, Android → backend**: `POST /telemetry` sends one `DetectionIn` per
   quarantine/flag event. One-directional, push-based, optionally authenticated via API key.
 
 Everything else is local to one side:
@@ -279,9 +361,10 @@ process feeding both boxes independently (not a live third node).
 
 | Boundary | Description | Evidence |
 |---|---|---|
-| User-selected file content | Untrusted — arbitrary bytes from user-picked folders | `AndroidFileScanner.scan()`, `platform/AndroidFileScanner.kt:14-18` |
-| Android app ↔ Backend network | Untrusted transport by default — plaintext HTTP allowed | `AndroidManifest.xml:12`, `ApiClient.kt:11` |
-| Backend ↔ Android signature bundle | Backend response is trusted blindly by the app — no signing/verification | `AndroidSignatureRepository.refreshFromBackend()`, lines 32-41 |
+| User-selected file content | Untrusted — arbitrary bytes from user-picked files/folders | `StorageScanner.scan()`, `ApkScanner.scan()` |
+| Installed APKs | Untrusted — arbitrary third-party code, read only for hashing | `DeviceScanner.run()`, `AppCatalog.load()` |
+| Android app ↔ Backend network | Untrusted transport — plaintext HTTP allowed | `AndroidManifest.xml` (`usesCleartextTraffic`), `Backend.kt` |
+| Backend → Android signature bundle | **Verified**: ECDSA P-256 over the exact response bytes; rejected unless it validates against the APK's public key | `BundleVerifier.verify()`, `signing.py` |
 | Client-reported telemetry | Backend trusts client-supplied hashes/metadata beyond schema-level validation — no device identity proof | `presentation/schemas.py:14-41`, `_require_api_key` opt-in at `api.py:98-104` |
 | Backend ↔ Dashboard viewer | Anyone reaching the HTTP port is implicitly trusted — no auth boundary exists here today | `api.py:83-93` has no `Depends()` |
 | Backend ↔ Local filesystem/DB | SQLite file (`backend/avengine.db`) is trusted backend-local state, correctly excluded from git (`backend/.gitignore:4`) | verified via `git ls-files` |
@@ -313,7 +396,7 @@ process feeding both boxes independently (not a live third node).
 | `GET /telemetry`, `GET /devices` | Network, **unauthenticated always** | No auth dependency exists on these routes at all |
 | `GET /dashboard` | Network, **unauthenticated always** | Full detection log + device list, HTML rendered server-side |
 | User-picked folder contents | Local, adversary-controlled bytes | Parsed only for hashing — no file-format parsing, so limited parser attack surface |
-| SAF `DocumentFile` recursion | Local | Depth-capped (`MAX_SCAN_DEPTH`) to bound recursion cost |
+| SAF `DocumentFile` tree walk | Local | Iterative (explicit stack, no recursion to overflow); capped at `MAX_FILES = 500` |
 | Android IPC | `MainActivity` exported with `android.intent.category.LAUNCHER` | Standard launcher exposure only; no custom exported components beyond the launcher activity (`AndroidManifest.xml:19-26`) |
 | Cleartext network transport | Network (MITM) | `usesCleartextTraffic="true"`, plaintext dev backend URL |
 
@@ -326,12 +409,12 @@ process feeding both boxes independently (not a live third node).
 | **Spoofing** | Fake device submits fabricated detections | `POST /telemetry` | Optional API key (shared secret) | No per-device identity/credential; API key off by default |
 | **Spoofing** | Malicious backend (MITM/DNS spoof) serves a fake signature bundle | `GET /signatures` | None | No bundle signing or TLS pinning; cleartext allowed |
 | **Tampering** | Signature bundle modified in transit or at rest to hide a hash | Signature sync flow | Bundle versioning (detects change, not malicious change) | No cryptographic signature/HMAC over the bundle |
-| **Tampering** | Quarantined file tampered on-device | `platform/AndroidQuarantineRepository.kt` | AES-GCM (provides integrity + confidentiality for the ciphertext itself) | No separate manifest/audit log of quarantine actions |
+| **Tampering** | Quarantined file tampered on-device | `data/Quarantine.kt` | AES-GCM (provides integrity + confidentiality for the ciphertext itself) | No separate manifest/audit log of quarantine actions |
 | **Repudiation** | No record of who changed signatures or viewed dashboard data | Backend admin surface | None | No audit logging anywhere in `backend/app/` |
 | **Information Disclosure** | Dashboard leaks full detection log + device inventory to anyone who can reach the port | `GET /dashboard`, `GET /telemetry`, `GET /devices` | None (server-rendered, same-origin only) | No auth; explicitly documented as unauthenticated in `docs/clean-architecture.md:96` |
 | **Information Disclosure** | Plaintext network traffic readable by a network attacker | Android ↔ Backend transport | None for the default dev config | `usesCleartextTraffic="true"`; HTTPS not enforced |
 | **Denial of Service** | Flood of `/telemetry` POSTs exhausts SQLite/disk | `POST /telemetry` | None | No rate limiting anywhere in `api.py` |
-| **Denial of Service** | Deeply nested or huge folder selected for scan | `AndroidFileScanner.scanDirectory()` | Depth cap (`MAX_SCAN_DEPTH`) | No file-count/size cap, no cancellation control exposed to the user |
+| **Denial of Service** | Deeply nested or huge folder selected for scan | `StorageScanner.scan()` | Iterative walk; `MAX_FILES = 500` cap | No per-file size cap, no cancellation control exposed to the user |
 | **Elevation of Privilege** | N/A at current scope — app runs in standard user-space sandbox | Android app | Standard Android app sandboxing | Not applicable; no privileged mode requested (by design, see `docs/mvp-status.md`) |
 
 ---
@@ -340,27 +423,37 @@ process feeding both boxes independently (not a live third node).
 
 Verified in code:
 
+- **Signature bundle signing/verification**: ECDSA P-256 over the exact served bytes, detached in
+  the `X-Signature` header; the device verifies against a public key compiled into the APK and
+  **fails closed** (`backend/app/infrastructure/signing.py`, `data/BundleVerifier.kt`). The
+  private key is gitignored. Cross-language DER compatibility is pinned by a test that verifies a
+  real backend-produced signature from Kotlin (`BundleVerifierTest`).
 - **Quarantine encryption at rest**: AES/GCM with a key generated in and never leaving Android
-  Keystore (`AndroidQuarantineRepository.kt:74-91`), `PURPOSE_ENCRYPT/DECRYPT`, GCM block mode,
-  no-padding, randomized encryption required.
-- **Backup exclusion**: `android:allowBackup="false"` (`AndroidManifest.xml:9`) prevents Android
-  auto-backup from exfiltrating quarantine/signature cache data.
-- **Explicit partial-failure tracking** in quarantine: the domain model refuses to report success
-  unless both copy and delete succeeded (`ScanModels.kt:22-23`).
+  Keystore (`Quarantine.getOrCreateKey()`), `PURPOSE_ENCRYPT/DECRYPT`, GCM block mode, no-padding,
+  randomized encryption required.
+- **Backup exclusion**: `android:allowBackup="false"` prevents Android auto-backup from copying
+  quarantine records and the passcode hash off-device.
+- **Explicit partial-failure tracking** in quarantine: `QuarantineRecord.originalRemoved` records
+  whether the source was actually deleted, and the UI reports that rather than assuming success.
+- **Sample data can never masquerade as a real detection**: when `PackageManager` enumeration
+  fails, `AppCatalog.fallBackToSamples()` strips every `SigMatch` from the sample apps, so a
+  demo-only match cannot appear on a real device (`AppCatalog.kt`).
 - **Strict server-side input validation**: field length caps, hash-format regex, literal enum
-  fields on every telemetry POST (`presentation/schemas.py:14-41`).
-- **Constant-time API key comparison**: `hmac.compare_digest` used, not `==`
-  (`presentation/api.py:103`) — avoids timing side-channels when the key check is enabled.
+  fields on every telemetry POST (`presentation/schemas.py`).
+- **Constant-time API key comparison**: `hmac.compare_digest` used, not `==` — avoids timing
+  side-channels when the key check is enabled.
 - **Security response headers on every response**: `X-Content-Type-Options: nosniff`,
-  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`
-  (`presentation/api.py:33-39`).
-- **Privacy-by-design telemetry**: only hashes + metadata are transmitted, never file content
-  (confirmed across `DetectionReport`/`DetectionIn`, no file-body field exists anywhere in either
-  schema).
-- **Secrets/DB hygiene**: `backend/avengine.db` and `android-app/local.properties` are gitignored
-  and confirmed absent from git history (`backend/.gitignore:4`, `git ls-files` check).
-- **Notification permission gating**: quarantine notifications check `POST_NOTIFICATIONS` grant
-  status before calling `notify()` on API 33+ (`AndroidQuarantineRepository.kt:104-110`).
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- **Privacy-by-design telemetry**: only hashes + metadata are transmitted, never file content — no
+  file-body field exists in either schema. The device id is a random per-install UUID, not a
+  hardware identifier.
+- **Passcode stored hashed**: salted SHA-256, never clear text (`core/Prefs.kt`). Note this is a
+  4-digit PIN gating a UI toggle, not a cryptographic control — a 4-digit space is trivially
+  brute-forced offline if the prefs file is obtained.
+- **Secrets/DB hygiene**: `backend/avengine.db`, `backend/signing_key.pem` and
+  `android-app/local.properties` are gitignored and confirmed absent from git history.
+- **Notification permission gating**: threat notifications check `POST_NOTIFICATIONS` grant status
+  before calling `notify()` on API 33+.
 
 ---
 
@@ -372,77 +465,90 @@ corroborated by the project's own `docs/clean-architecture.md` "Security Hardeni
 
 | Gap | Impact | Status |
 |---|---|---|
-| Signature bundle signing/verification | App/backend blindly trust `GET /signatures` response | **Missing** |
+| HTTPS enforcement | Cleartext HTTP allowed app-wide. Signing stops forgery, but an attacker can still read sync traffic and block updates (the device silently keeps stale definitions) | **Missing** |
 | Mandatory backend authentication | `_require_api_key` is a no-op unless an env var is manually set | **Missing (opt-in only)** |
 | Dashboard authentication/RBAC | `GET /dashboard`, `GET /telemetry`, `GET /devices` are fully open | **Missing** |
-| HTTPS enforcement | Cleartext HTTP allowed app-wide | **Missing** |
-| Device identity / enrollment | `ANDROID_ID` self-reported, no registration or token issuance | **Missing** |
+| Device identity / enrollment | Device UUID is self-reported; no registration or token issuance, so any client can submit telemetry as any device | **Missing** |
 | Replay protection | No nonce/timestamp signing on telemetry | **Missing** |
 | Rate limiting | No throttling on any endpoint | **Missing** |
 | Audit logging | No record of signature changes or dashboard access | **Missing** |
-| Quarantine restore/management | One-way quarantine; no UI or use case to inspect/restore/delete | **Missing** |
+| Quarantine restore | Vaulted files can be listed and deleted, but never restored — a false positive is unrecoverable | **Missing** |
 | Telemetry delivery guarantees | Failed POSTs are silently dropped, no retry/queue | **Missing** |
-| Automated test coverage | Only 2 tests exist, covering `TelemetryService` alone (`backend/tests/test_application_services.py`) | **Minimal — CodeGraph flags nearly every Android symbol and most backend infra/presentation code as untested** |
-| Production datastore | SQLite only; no Postgres/migration path yet | **Planned** (per `docs/mvp-status.md:24`) |
-| Delta/incremental signature sync | Full-bundle replace only | **Planned** (per `docs/mvp-status.md:25`) |
+| Stale-bundle detection | The app never warns that definitions are old; a blocked or never-tapped sync looks identical to being up to date | **Missing** |
+| Signature key rotation | Rotating the signing key invalidates every deployed APK — no key-id negotiation or overlap window | **Missing** |
+| Delta/incremental signature sync | Full-bundle replace only; ~2.5 MB re-downloaded per sync | **Missing** (brief lists this as MVP scope, not stretch) |
+| Scheduled sync | No WorkManager/AlarmManager; sync only happens on a manual tap | **Missing** (brief asks for daily) |
+| Production datastore | SQLite only; no Postgres/migration path yet | **Planned** (per `docs/mvp-status.md`) |
+| Imported category/severity confidence | ~48% of MalwareBazaar rows are unnamed and fall back to `trojan`/`high`; the UI presents these guesses as fact | **Present — see Section 6** |
 | `dummy-*` hash validation bypass | Demo convenience doubles as a validation weak point | **Present by design — must be removed/gated before any non-demo deployment** |
+| NDK component | D2 specifies "Kotlin/Java + NDK"; there is no native code or `externalNativeBuild` | **Missing** |
+| Automated test coverage | 24 Android unit tests (`Hashing`, `SignatureDb`, `RiskEngine`, `LinkScanner`, `BundleVerifier`) + 9 backend tests. Scanners, quarantine, `AppCatalog` and all UI remain untested — they need an emulator or a `Context` the current design does not abstract | **Partial** |
 
 ---
 
 ## 15. Privacy Considerations
 
-- Telemetry payload (`DetectionReport` / `DetectionIn`) contains: device ID (`ANDROID_ID`), file
-  hashes, file **name** (not full path — SAF gives a relative display name), signature metadata,
-  and verdict. No file content is ever transmitted — confirmed by inspecting both the Android DTO
-  (`data/network/ApiService.kt:23-34`) and the backend schema (`presentation/schemas.py:14-23`);
-  neither has a body/content field.
+- Telemetry payload (`DetectionIn`) contains: device ID, file hashes, file **name** (or package
+  name for installed apps), signature metadata, and verdict. No file content is ever transmitted —
+  confirmed by inspecting both the Android payload builder (`Backend.reportDetection()`) and the
+  backend schema (`presentation/schemas.py`); neither has a body/content field.
 - File **names** can still be privacy-sensitive (e.g., a filename embedding a person's name or a
   path fragment) and are stored in plaintext in SQLite and shown in the unauthenticated dashboard —
   this is a privacy gap combined with the dashboard-auth gap in Section 14.
-- Device ID is `Settings.Secure.ANDROID_ID`, which is app+device+user scoped on modern Android (not
-  a global hardware identifier), which is a reasonable default, but it is still a stable
-  per-device identifier persisted server-side indefinitely with no expiry/rotation.
-- No consent flow, privacy notice, or opt-out control exists in the app for telemetry reporting —
-  reporting happens unconditionally as part of `HandleThreatUseCase.handle()`.
+- Device ID is a **random UUID** generated once and stored in SharedPreferences (`Prefs.deviceId`)
+  — not `ANDROID_ID` or any hardware identifier, and it resets if app data is cleared. This is a
+  better default than the platform id, but it is still a stable per-install identifier persisted
+  server-side indefinitely with no expiry or rotation.
+- Scanning an installed app reports its **package name** as `file_name`, so the backend
+  accumulates a partial inventory of what is installed on each device.
+- No consent flow, privacy notice, or opt-out control exists for telemetry — every match is
+  reported unconditionally. The only user control is the per-app ignore list, which suppresses
+  reporting for that app in the full-device scan (`DeviceScanner` skips ignored apps).
 
 ---
 
-## 16. Open Questions / Day 2 Risks
+## 16. Open Questions / Risks
 
 1. Who is the intended operator of the dashboard, and does it ever need to be internet-facing?
-   This determines whether dashboard auth is a Day 2 blocker or a later hardening item.
+   This determines whether dashboard auth is a blocker or a later hardening item.
 2. Should `AVENGINE_API_KEY` become mandatory (fail closed) rather than optional (fail open) before
    any deployment beyond a laptop demo?
-3. What is the actual threat model for the signature bundle transport — is a self-signed
-   HMAC/signature scheme sufficient, or does this need full TLS + bundle signing?
-4. Is a background/scheduled scan (foreground service) in scope for Day 2, and if so, what battery
-   and permission-prompt UX does that require?
-5. Does the "quarantine" need a restore path for false positives before this goes near real users,
-   given there is currently no way to get a file back out?
-6. What is the retention/deletion policy for telemetry data (file names, device IDs) once this
-   moves past a demo?
-7. Is SQLite acceptable for Day 2 scale, or does the Postgres migration need to happen before more
+3. Bundle signing now covers forgery; HTTPS is still needed for confidentiality and to stop an
+   attacker silently *withholding* updates. Does transport need TLS pinning as well, given the
+   public key is already pinned in the APK?
+4. How should key rotation work? Rotating today invalidates every deployed APK, since each carries
+   exactly one public key with no key-id negotiation.
+5. Does quarantine need a restore path for false positives before this goes near real users, given
+   there is currently no way to get a file back out?
+6. What is the retention/deletion policy for telemetry data (file names, package names, device IDs)
+   once this moves past a demo?
+7. Is SQLite acceptable at this scale, or does the Postgres migration need to happen before more
    test devices are added?
+8. The risk engine awards +25 for "Accessibility service abuse" based on an app *declaring* the
+   service in its manifest, not on the user having enabled it
+   (`Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` is never read). This likely inflates
+   high-risk counts. Should scoring read actual enablement?
 
 ---
 
-## 17. Day 1 Completion Summary
+## 17. Verification Notes
 
-Day 1 architecture and threat-modeling work is complete for the current MVP scope:
+How the claims in this document were checked, and what that does and does not cover:
 
-- Full Android and backend architectures mapped to real files, layer by layer.
-- All six runtime flows (scan, detection, quarantine, telemetry, signature sync, dashboard) traced
-  end-to-end with file/line evidence.
-- Trust boundaries, assets, attack surface, and a full STRIDE table produced against actual code,
-  not assumptions.
-- Existing controls (Keystore-backed quarantine encryption, input validation, security headers,
-  constant-time key comparison, gitignored secrets/DB) are verified as real and working.
-- Missing controls (dashboard auth, mandatory telemetry auth, bundle signing, rate limiting, audit
-  logging, replay protection) are enumerated and cross-checked against the project's own
-  `docs/clean-architecture.md` roadmap, which independently confirms the same gaps.
-- No feature in this document is overclaimed: every "Missing"/"Planned" label was verified by
-  absence-of-code, not inferred from documentation alone.
+- Android and backend architectures were mapped by reading every file under
+  `android-app/app/src/main/java/` and `backend/app/`.
+- Runtime flows were traced from entry point to storage in source. File references name real
+  files; line numbers are deliberately omitted, since they rot faster than the code and an earlier
+  revision of this document used precise-looking citations to files that did not exist.
+- Existing controls (bundle signing, Keystore-backed quarantine encryption, input validation,
+  security headers, constant-time key comparison, gitignored secrets) were verified by reading the
+  implementation. Bundle signing was additionally exercised end-to-end against a running server:
+  an honest bundle verifies, and a tampered bundle, an attacker-signed bundle, a stripped
+  signature, and a truncated bundle are all rejected.
+- "Missing" labels were verified by absence-of-code (grep across the tree), not inferred from
+  documentation.
+- **Not verified:** performance and battery claims. `docs/benchmarking.md` describes the method;
+  the results table is empty because no measurement run has been done on a physical device. D7 is
+  method-only until it is filled in.
 
-This document supersedes the previous lighter-weight `docs/architecture-and-threat-model.md` and
-is the baseline for Day 2 planning (diagrams, prioritized hardening backlog, and any new runtime
-flows added after this point).
+Keep this document honest: if it and the code disagree, the code is right and this file is a bug.
