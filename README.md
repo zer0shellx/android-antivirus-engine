@@ -22,12 +22,12 @@ The brief defines five MVP items. Measured honestly:
 |---|---|
 | On-demand full-device scan, MD5/SHA-256, **10,000+** bundled signatures | **Done** — 13,329 |
 | Admin dashboard: scan logs, threats, device status, single fleet | **Done** — server-rendered |
+| Cloud signature sync, **daily incremental** via REST | **Done** — signed delta sync on a daily job; an unchanged sync costs 59 bytes instead of 2.5 MB |
 | Basic quarantine: encrypted sandbox + notification + manual remediation | **Mostly** — vault is real; an *installed* app can't be auto-isolated (see below) |
-| Cloud signature sync, **daily incremental** via REST | **Half** — sync works and is signature-verified, but it is a full-bundle refresh on a manual tap. No delta, no scheduler |
 | Real-time monitor of `/data/app/`, Downloads, storage, **with interception** | **Partial** — new installs are detected after the fact. Filesystem monitoring and interception are out of reach (see below) |
 
-Roughly **70%** of the MVP. The static-detection half is strong; the "real-time" and
-"self-updating" halves are the thin ones.
+Roughly **85%** of the MVP. The one genuinely incomplete item is the real-time monitor, and the
+reason is a deployment tier this project cannot buy — see below.
 
 ### Why interception is missing
 
@@ -51,6 +51,10 @@ project could have.
   hashes + EICAR), bundled in the APK and cloud-syncable.
 - **Signed signature bundles**: ECDSA P-256 over the exact bytes served, verified on-device before
   a bundle is trusted. Fails closed.
+- **Incremental delta sync on a daily job**: only what changed since the device's version. An
+  unchanged sync costs 59 bytes instead of 2.5 MB. Deltas are signed like full bundles.
+- **HTTPS enforced**: release builds refuse cleartext outright; the debug build permits it only to
+  a loopback dev backend.
 - Post-install detection: each newly installed app is hashed and checked automatically.
 - Behavior-based risk scoring over real permission/service data (ranks apps; never detects alone).
 - Encrypted quarantine using AES-GCM and Android Keystore.
@@ -212,13 +216,9 @@ The MVP scorecard is at the [top](#status-against-the-briefs-mvp-scope). What is
 
 **Core MVP scope, still open:**
 
-- **Delta + daily sync.** The brief names incremental updates twice (Objectives and MVP Scope), so
-  this is not a stretch goal. Today it is a full ~2.5 MB refresh on a manual tap; there is no
-  scheduler in the app at all.
-- **HTTPS.** Transport is plain HTTP. Bundle signing stops forged definitions, but not
-  eavesdropping, and not an attacker silently withholding updates so a device keeps stale ones.
 - **D7 measurements.** The method is written ([docs/benchmarking.md](docs/benchmarking.md)); the
   results table is empty, so the targets (sub-2% battery, sub-100MB idle) are **unverified**.
+  Battery in particular needs a physical device — emulator battery stats are synthetic.
 
 **Deliverable formats not met:** PostgreSQL/MongoDB (D3 — SQLite today) · React/Vue dashboard
 (D6 — server-rendered HTML) · NDK (D2 — no native code).
@@ -245,9 +245,15 @@ Full mapping: [docs/mvp-status.md](docs/mvp-status.md). Threat model and STRIDE 
   per-install UUID, not a hardware identifier.
 - Quarantine files are encrypted locally with AES-GCM under an Android Keystore key that never
   leaves the device. `allowBackup="false"` keeps quarantine records off Android auto-backup.
-- Signature bundles are signed (ECDSA P-256) and verified on-device, so a network attacker cannot
-  push forged definitions — e.g. one marking real malware clean. Verification fails closed, and a
-  rejected bundle is reported as "Sync blocked", distinct from "unreachable".
+- Signature bundles **and deltas** are signed (ECDSA P-256) and verified on-device, so a network
+  attacker cannot push forged definitions — e.g. one marking real malware clean. A forged delta is
+  as dangerous as a forged bundle, since dropping a single hash blinds the scanner to it, so both
+  take the same path. Verification fails closed, and a rejected response is reported as "Sync
+  blocked", distinct from "unreachable".
+- Cleartext HTTP is **blocked by network security config**. Release builds permit none at all;
+  debug builds permit it only to `10.0.2.2` / `localhost` / `127.0.0.1` so the emulator can reach
+  a local dev backend. Set an `http://` URL for any other host and the app says so rather than
+  failing later as "unreachable".
 - **`backend/signing_key.pem` is the private signing key. It is gitignored — never commit it.**
   Rotating it (`keygen.py --force`) invalidates every already-installed APK.
 - Telemetry auth is opt-in (`AVENGINE_API_KEY`); the dashboard has none.

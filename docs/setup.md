@@ -49,14 +49,39 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 Verify:
-- `http://127.0.0.1:8000/signatures` — returns the signature bundle, with the
-  detached signature in the `X-Signature` response header
+- `http://127.0.0.1:8000/signatures` — the full bundle, with the detached
+  signature in the `X-Signature` response header
+- `http://127.0.0.1:8000/signatures?since=3` — the delta for a device already on
+  v3. Should be ~59 bytes, not 2.5 MB
 - `http://127.0.0.1:8000/dashboard` — renders the (initially empty) detections table
 
 `--host 0.0.0.0` lets a physical phone on the same network reach it.
 
 If the backend logs `no signing key at ...`, step 2 was skipped: it will serve
 unsigned bundles and the app will report "Sync blocked".
+
+### Cleartext is only allowed to loopback
+
+The app blocks plain HTTP by policy (`res/xml/network_security_config.xml`). The
+**debug** build exempts `10.0.2.2`, `localhost` and `127.0.0.1` so the emulator
+can reach a dev backend; the **release** build permits no cleartext at all.
+
+So `http://10.0.2.2:8000` works on the emulator, and `http://192.168.1.20:8000`
+on a physical device does **not** — Settings will say so when you save it. For a
+physical device either run the backend with TLS:
+
+```
+uvicorn main:app --host 0.0.0.0 --port 8000 \
+  --ssl-keyfile dev-key.pem --ssl-certfile dev-cert.pem
+```
+
+(the debug build trusts user-installed CAs, so a self-signed cert works once
+added to the device's credential store), or use an adb reverse tunnel and keep
+talking to loopback:
+
+```
+adb reverse tcp:8000 tcp:8000     # then set the URL to http://localhost:8000
+```
 
 ## 4. Build & run the Android app
 

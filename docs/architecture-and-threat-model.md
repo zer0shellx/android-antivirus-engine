@@ -316,12 +316,16 @@ bundle is parsed.
    `signatures/signatures.yaml`, bumps `version`, runs `python generate.py` manually.
 2. `generate.py` merges + validates and writes both bundle copies (Section 6).
 3. Backend picks up the new bundle on next process start (`_load_signature_bundle`, version-gated).
-4. Android picks it up **only when the user taps the dashboard's database card** — there is no
-   scheduler (no WorkManager/AlarmManager anywhere), so the brief's "daily incremental update" is
-   unmet on both counts: it is neither daily nor incremental.
-5. `Backend.fetchSignatures()` reads the exact response bytes, verifies the `X-Signature` header
-   via `BundleVerifier`, and only then parses. `SignatureDb.applyUpdate()` persists to `filesDir`
-   and activates it if the version is newer. This is a **full replace**, not a delta.
+4. Android picks it up either on the dashboard's database card, or from `SignatureSyncJob` — a
+   platform `JobScheduler` job that runs every 24h on an unmetered network and persists across
+   reboot.
+5. Either path calls `GET /signatures?since=<local version>`. The backend answers with a delta
+   (added/relabelled rows plus removal tombstones), or a full bundle when it cannot compute one.
+6. `Backend.fetchSignatures()` reads the exact response bytes, verifies the `X-Signature` header
+   via `BundleVerifier`, and only then parses. `SignatureDb.applyUpdate()` merges the delta —
+   tombstones removed, then additions appended — and writes the **merged full bundle** back to
+   `filesDir`. Storing deltas instead would mean replaying every one on each cold start, and one
+   lost file would silently corrupt the database.
 
 ### 7.6 Dashboard/admin view flow
 1. Operator requests `GET /dashboard` (`backend/app/presentation/api.py:83-93`) — **no
@@ -431,6 +435,14 @@ Verified in code:
 - **Quarantine encryption at rest**: AES/GCM with a key generated in and never leaving Android
   Keystore (`Quarantine.getOrCreateKey()`), `PURPOSE_ENCRYPT/DECRYPT`, GCM block mode, no-padding,
   randomized encryption required.
+- **Cleartext blocked by policy**: `res/xml/network_security_config.xml` sets
+  `cleartextTrafficPermitted="false"`; the release build permits no plaintext at all, and the
+  debug variant only to loopback (`10.0.2.2`, `localhost`, `127.0.0.1`) for a dev backend. The
+  previous app-wide `usesCleartextTraffic="true"` is gone. `Backend.isCleartextBlocked()` mirrors
+  the rule so Settings can explain a refusal rather than let it surface as "unreachable".
+- **Delta responses are signed like full bundles**: a forged delta is equally dangerous — dropping
+  one hash blinds the scanner to it — so `GET /signatures?since=N` goes through the same
+  sign-the-exact-bytes path and the same fail-closed verification.
 - **Backup exclusion**: `android:allowBackup="false"` prevents Android auto-backup from copying
   quarantine records and the passcode hash off-device.
 - **Explicit partial-failure tracking** in quarantine: `QuarantineRecord.originalRemoved` records
@@ -465,7 +477,6 @@ corroborated by the project's own `docs/clean-architecture.md` "Security Hardeni
 
 | Gap | Impact | Status |
 |---|---|---|
-| HTTPS enforcement | Cleartext HTTP allowed app-wide. Signing stops forgery, but an attacker can still read sync traffic and block updates (the device silently keeps stale definitions) | **Missing** |
 | Mandatory backend authentication | `_require_api_key` is a no-op unless an env var is manually set | **Missing (opt-in only)** |
 | Dashboard authentication/RBAC | `GET /dashboard`, `GET /telemetry`, `GET /devices` are fully open | **Missing** |
 | Device identity / enrollment | Device UUID is self-reported; no registration or token issuance, so any client can submit telemetry as any device | **Missing** |
@@ -474,10 +485,8 @@ corroborated by the project's own `docs/clean-architecture.md` "Security Hardeni
 | Audit logging | No record of signature changes or dashboard access | **Missing** |
 | Quarantine restore | Vaulted files can be listed and deleted, but never restored — a false positive is unrecoverable | **Missing** |
 | Telemetry delivery guarantees | Failed POSTs are silently dropped, no retry/queue | **Missing** |
-| Stale-bundle detection | The app never warns that definitions are old; a blocked or never-tapped sync looks identical to being up to date | **Missing** |
+| Stale-bundle detection | The app never warns that definitions are old. The daily job reduces the risk but does not remove it: a device offline for weeks looks identical to one up to date | **Missing** |
 | Signature key rotation | Rotating the signing key invalidates every deployed APK — no key-id negotiation or overlap window | **Missing** |
-| Delta/incremental signature sync | Full-bundle replace only; ~2.5 MB re-downloaded per sync | **Missing** (brief lists this as MVP scope, not stretch) |
-| Scheduled sync | No WorkManager/AlarmManager; sync only happens on a manual tap | **Missing** (brief asks for daily) |
 | Production datastore | SQLite only; no Postgres/migration path yet | **Planned** (per `docs/mvp-status.md`) |
 | Imported category/severity confidence | ~48% of MalwareBazaar rows are unnamed and fall back to `trojan`/`high`; the UI presents these guesses as fact | **Present — see Section 6** |
 | `dummy-*` hash validation bypass | Demo convenience doubles as a validation weak point | **Present by design — must be removed/gated before any non-demo deployment** |

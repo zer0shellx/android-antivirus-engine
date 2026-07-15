@@ -187,7 +187,17 @@ UUID. Failures are swallowed — no retry, no queue — so scans keep working of
 
 ## 6. Signature Sync and Why It Is Signed
 
-Tapping the dashboard's database card calls `GET /signatures`.
+Sync happens two ways: tapping the dashboard's database card, or `SignatureSyncJob` — a platform
+`JobScheduler` job that runs every 24h on an unmetered network and survives a reboot.
+
+Both call `GET /signatures?since=<the version we hold>`, so the backend can send **only what
+changed**: new or relabelled signatures, plus tombstones for removals. A sync where nothing changed
+costs 59 bytes rather than 2.5 MB. When the backend cannot compute a delta — an unknown version —
+it returns the full bundle and says so, because under-sending would leave a device silently missing
+signatures.
+
+The app merges the delta and writes the **merged full bundle** back to disk. Storing deltas instead
+would mean replaying every one on each cold start, and one lost file would corrupt the database.
 
 Without verification, the app would believe whatever the network handed it. Anyone able to
 intercept the connection — public Wi-Fi, hostile DNS, a proxy — could push definitions marking
@@ -202,8 +212,11 @@ disagree about JSON formatting. The app verifies those exact received bytes befo
 A rejected bundle reports **"Sync blocked"**, deliberately distinct from "backend unreachable" —
 reporting tampering as a network blip would hide an attack.
 
-Still open: transport is plain HTTP. Signing stops forgery, not eavesdropping, and not an attacker
-silently *withholding* updates so the device keeps stale definitions.
+The delta is signed by the same mechanism. A forged delta is as dangerous as a forged bundle —
+dropping a single hash is enough to blind the scanner to it.
+
+Cleartext is blocked by policy (`res/xml/network_security_config.xml`): the release build permits
+none, the debug build permits it only to loopback so the emulator can reach a dev backend.
 
 ---
 
@@ -228,11 +241,12 @@ Full detail: `architecture-and-threat-model.md`.
 ## 8. What Is MVP and What Is Not
 
 **Working:** full-device / folder / file scanning · MD5+SHA-256 matching against 13,329 signatures
-· post-install detection · signed cloud sync · encrypted quarantine · telemetry + dashboard.
+· post-install detection · signed incremental sync on a daily job · HTTPS enforced · encrypted
+quarantine · telemetry + dashboard.
 
-**Core MVP still open:** incremental delta sync over HTTPS on a daily schedule (the brief names it
-twice; there is no WorkManager anywhere) · D7 performance measurements (method written, table
-empty).
+**Core MVP still open:** D7 performance measurements — method written, table empty. Memory, CPU and
+throughput can be captured on an emulator; battery needs a physical device, because emulator
+battery stats are synthetic.
 
 **Format gaps:** PostgreSQL (D3) · React/Vue dashboard (D6) · NDK (D2).
 

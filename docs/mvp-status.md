@@ -40,6 +40,20 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   the APK before trusting a bundle, and fails closed (`BundleVerifier`). A
   rejected bundle reports "Sync blocked", distinct from "unreachable", so
   tampering is never mistaken for a network problem.
+- **Incremental delta sync**: `GET /signatures?since=N` returns only what
+  changed — added/relabelled signatures plus tombstones for removals. The
+  backend tracks `first_seen_version` per row and keeps a `removed_signatures`
+  table, and falls back to a full bundle when a delta cannot be computed
+  (unknown version), since under-sending would leave a device silently missing
+  signatures. An unchanged sync costs **59 bytes** instead of 2.5 MB. Deltas are
+  signed exactly like full bundles.
+- **Daily schedule**: `SignatureSyncJob` (platform `JobScheduler`, no extra
+  dependency) runs every 24h on an unmetered network, persists across reboot,
+  and retries when the backend is unreachable.
+- **HTTPS enforced** via `res/xml/network_security_config.xml`. Release builds
+  refuse cleartext outright; the debug variant permits it only to loopback
+  (`10.0.2.2`, `localhost`, `127.0.0.1`) so the emulator can reach a dev
+  backend. `usesCleartextTraffic="true"` is gone.
 - Detection telemetry to the backend (`POST /telemetry`) with the exact
   `DetectionIn` schema, a stable anonymous device UUID, and real verdicts
   (quarantined / flagged). Privacy-first: hashes and metadata only.
@@ -62,12 +76,6 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   defaults to `trojan`/`high` when it cannot read a family from the feed, and ~48% of rows are
   unnamed. The hash match is exact; the label is a guess.
 - Backend uses SQLite for local demo use; D3 specifies PostgreSQL/MongoDB.
-- Signature sync is a full-bundle refresh (~2.5 MB) on a **manual tap**. The PDF asks for a
-  **daily incremental** update — neither the delta nor the schedule exists (no WorkManager or
-  AlarmManager anywhere in the app). This is MVP scope in the brief, not a stretch goal.
-- Backend traffic is plain HTTP (`usesCleartextTraffic`); production must pin HTTPS via a network
-  security config. Bundle signing closes forgery, but not eavesdropping, and not an attacker
-  silently withholding updates so the device keeps stale definitions.
 - Dashboard is server-rendered HTML rather than a React/Vue SPA (D6).
 - No NDK component (D2 specifies "Kotlin/Java + NDK").
 - D7's benchmarking report has a documented method (`docs/benchmarking.md`) but **no measurements**.
@@ -104,9 +112,9 @@ copy and reports that the original remains).
 
 Core MVP scope, still open:
 
-- **Incremental delta sync over HTTPS**, on a daily schedule. Named twice in the PDF (Objectives
-  and MVP Scope), so this is not optional.
-- **D7 measurements** — the method is written, the numbers are not. Needs a physical device.
+- **D7 measurements** — the method is written, the numbers are not. Memory, CPU and scan
+  throughput can be captured on an emulator; **battery cannot** (emulator battery stats are
+  synthetic) and needs a physical device.
 
 Deliverable-format gaps: PostgreSQL (D3), React/Vue dashboard (D6), NDK component (D2).
 

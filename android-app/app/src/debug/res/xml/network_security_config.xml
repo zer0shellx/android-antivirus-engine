@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only override of src/main/res/xml/network_security_config.xml.
+
+  The dev backend (uvicorn) serves plain HTTP, and the emulator reaches the host
+  through 10.0.2.2. Rather than weaken the whole app, cleartext is permitted to
+  loopback addresses only, and only in the debug APK. Everything else (a LAN IP,
+  a real domain) must still be HTTPS even here, so a physical-device demo cannot
+  accidentally fall back to plaintext.
+
+  This file is not part of the release build.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- Lets a locally-generated dev certificate be trusted when the
+                 backend is run with TLS. Debug builds only. -->
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- The host machine, as seen from the Android emulator. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- The device itself, e.g. an adb reverse tunnel. -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

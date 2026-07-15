@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release policy: no cleartext, ever.
+
+  Signature bundles are signed, so a network attacker cannot forge definitions.
+  But signing does not hide traffic and does not stop an attacker withholding an
+  update, which leaves a device quietly running stale definitions while its UI
+  still says protection is active. HTTPS is what closes those.
+
+  The debug build overrides this file (src/debug/res/xml/) to permit cleartext to
+  the loopback addresses used by a local dev backend. That override ships only in
+  the debug APK, so a release build cannot talk plaintext to anything.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

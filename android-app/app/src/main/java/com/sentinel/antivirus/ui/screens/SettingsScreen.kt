@@ -9,6 +9,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.Backend
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
@@ -47,8 +48,17 @@ fun settingsScreen(ui: Ui, nav: Nav): View = with(ui) {
         gravity = Gravity.CENTER
         background = rounded(CY, 12)
         onTap {
-            Prefs.backendUrl = urlInput.text.toString().trim()
-            nav.toast("Backend URL saved")
+            val url = urlInput.text.toString().trim()
+            Prefs.backendUrl = url
+            // Saving is still allowed — the URL may become valid once the
+            // backend has TLS — but say plainly that this one will be refused,
+            // rather than letting it surface later as "backend unreachable".
+            nav.toast(
+                if (Backend.isCleartextBlocked(url))
+                    "Saved, but http:// is blocked for this host — use https://"
+                else
+                    "Backend URL saved"
+            )
         }
     }
     saveBtn.addView(text("Save & use", 14, sg(600), ON_CY))
