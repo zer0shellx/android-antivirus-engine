@@ -9,8 +9,30 @@ data class ServiceInfo(
     val flag: Boolean = false
 )
 
-/** VirusTotal detection counts. */
-data class Vt(val m: Int, val s: Int)
+/**
+ * One entry in the local signature database. Mirrors the schema served by the
+ * backend at `GET /signatures` and bundled in `signatures.json`
+ * (md5, sha256, name, category, severity).
+ */
+data class Signature(
+    val md5: String,
+    val sha256: String,
+    val name: String,
+    val category: String,
+    val severity: String
+)
+
+/**
+ * The result of matching an app's file hash against the signature database.
+ * A non-null value on [AppInfo] means the scan found a hash match; null means
+ * the app is clean against the local definitions.
+ */
+data class SigMatch(
+    val name: String,
+    val category: String,
+    val severity: String,
+    val matchedHashType: String
+)
 
 /** A single installed application and everything the analyzers know about it. */
 data class AppInfo(
@@ -28,8 +50,7 @@ data class AppInfo(
     val iconBg: Long,
     val perms: List<String>,
     val services: List<ServiceInfo>,
-    val vendors: List<Pair<String, String>>,
-    val vt: Vt
+    val sig: SigMatch?
 ) {
     /** Risk score is computed lazily by [RiskEngine]; carried here for sorted lists. */
     var score: Int = 0

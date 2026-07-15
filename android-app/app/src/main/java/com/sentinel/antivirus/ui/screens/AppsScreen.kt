@@ -12,11 +12,15 @@ import com.sentinel.antivirus.data.SampleData
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
-/** A permission/VT/sideload chip for an app row. */
+/** A permission/signature/sideload chip for an app row. */
 private fun Ui.appChips(a: AppInfo): List<TextView> {
     val chips = mutableListOf<TextView>()
+    val sig = a.sig
+    if (sig != null) {
+        val c = RiskEngine.severityColor(sig.severity)
+        chips.add(chip(sig.category.uppercase(), alpha(c, 0.16f), c))
+    }
     if (a.perms.contains("Accessibility")) chips.add(chip("Accessibility", alpha(AM, 0.16f), AM))
-    if (a.vt.m > 0) chips.add(chip("VT ${a.vt.m}", alpha(RD, 0.16f), RD))
     if (a.installer == "Unknown source") chips.add(chip("Sideloaded", alpha(PU, 0.16f), PU))
     if (chips.isEmpty()) chips.add(chip(a.installer, alpha(GR, 0.12f), GR))
     return chips.take(3)
@@ -53,7 +57,7 @@ fun appsScreen(ui: Ui, nav: Nav, filter: String): View = with(ui) {
     val list: List<AppInfo> = when (filter) {
         "highrisk" -> RiskEngine.highRisk(comp)
         "access" -> RiskEngine.accessibilityApps(comp)
-        "vt" -> RiskEngine.vtApps(comp)
+        "sig" -> RiskEngine.matchedApps(comp)
         "danger" -> comp.filter { a -> a.perms.count { SampleData.DANGEROUS.contains(it) } >= 3 }
         else -> comp
     }
@@ -69,7 +73,7 @@ fun appsScreen(ui: Ui, nav: Nav, filter: String): View = with(ui) {
     val chipsRow = row()
     val filters = listOf(
         "all" to "All", "highrisk" to "High risk", "access" to "Accessibility",
-        "danger" to "Dangerous perms", "vt" to "VirusTotal"
+        "danger" to "Dangerous perms", "sig" to "Signature match"
     )
     filters.forEachIndexed { i, (key, label) ->
         val on = key == filter

@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.RiskEngine
+import com.sentinel.antivirus.data.SampleData
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -17,7 +18,7 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     val highRisk = RiskEngine.highRisk(comp).size
     val accessCount = RiskEngine.accessibilityApps(comp).size
     val fgCount = RiskEngine.foregroundApps(comp).size
-    val vtCount = RiskEngine.vtApps(comp).size
+    val sigCount = RiskEngine.matchedApps(comp).size
     val health = RiskEngine.healthScore(comp)
     val counts = RiskEngine.permCounts(comp).toMap()
 
@@ -94,8 +95,24 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
 
     val gridRow2 = row()
     gridRow2.add(statTile(fgCount.toString(), TEXT, "Foreground services", MUTED, BORDER) { nav.go(Screen.Foreground) }, 0, WC, weight = 1f, right = dp(6))
-    gridRow2.add(statTile(vtCount.toString(), PU, "VirusTotal hits", MUTED, BORDER) { nav.setFilter("vt") }, 0, WC, weight = 1f, left = dp(6))
+    gridRow2.add(statTile(sigCount.toString(), PU, "Signature matches", MUTED, BORDER) { nav.setFilter("sig") }, 0, WC, weight = 1f, left = dp(6))
     root.add(gridRow2, MP, WC, top = dp(12))
+
+    // ---- signature database status ----
+    val dbRow = row().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(CARD, 14, BORDER_FAINT, 1)
+    }
+    dbRow.pad(14, 12, 14, 12)
+    dbRow.addView(View(ctx).apply { background = circle(GR) }, LinearLayout.LayoutParams(dp(8), dp(8)))
+    val dbMid = col()
+    dbMid.addView(text("Signature database", 13, roboto(500), TEXT))
+    dbMid.addView(text("v${SampleData.signatureDbVersion} · ${SampleData.signatureDb.size} definitions · bundled", 11, roboto(400), MUTED).apply { }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(1) })
+    dbRow.add(dbMid, 0, WC, weight = 1f, left = dp(12))
+    dbRow.addView(text("LOCAL", 10, jb(600), GR).apply {
+        background = rounded(alpha(GR, 0.14f), 6); setPadding(dp(8), dp(4), dp(8), dp(4))
+    })
+    root.add(dbRow, MP, WC, top = dp(12))
 
     // ---- permission analyzer ----
     val permCard = col().apply {

@@ -72,7 +72,16 @@ object RiskEngine {
     fun highRisk(list: List<AppInfo>) = list.filter { it.score >= threshold }
     fun accessibilityApps(list: List<AppInfo>) = list.filter { it.perms.contains("Accessibility") }
     fun foregroundApps(list: List<AppInfo>) = list.filter { it.services.isNotEmpty() }
-    fun vtApps(list: List<AppInfo>) = list.filter { it.vt.m > 0 }
+
+    /** Apps whose file hash matched a local signature definition. */
+    fun matchedApps(list: List<AppInfo>) = list.filter { it.sig != null }
+
+    /** Color for a signature severity string (info/low/medium/high/critical). */
+    fun severityColor(severity: String): Int = when (severity.lowercase()) {
+        "high", "critical" -> RD
+        "medium", "low" -> AM
+        else -> GR
+    }
 
     fun healthScore(list: List<AppInfo>): Int {
         val avg = Math.round(list.sumOf { it.score }.toDouble() / list.size).toInt()

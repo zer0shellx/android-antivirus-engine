@@ -1,0 +1,1415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src 'unsafe-inline' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Real Time Antivirus Flow</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;max-width:736px;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+</head>
+<body>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Real Time Antivirus Flow" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src &#x27;unsafe-inline&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;Real Time Antivirus Flow&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(--background) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: light-dark(rgb(255 255 255), rgb(24 24 24));
+  --foreground: light-dark(rgb(26 28 31), rgb(255 255 255));
+  --card: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --card-foreground: var(--foreground);
+  --popover: light-dark(rgb(255 255 255), rgb(45 45 45));
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(rgb(51 156 255), rgb(131 195 255));
+  --primary-foreground: light-dark(rgb(255 255 255), rgb(13 13 13));
+  --secondary: light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%));
+  --secondary-foreground: var(--foreground);
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: light-dark(
+    rgb(26 28 31 / 49.4%),
+    rgb(255 255 255 / 49.8%)
+  );
+  --accent: light-dark(rgb(229 242 255), rgb(13 39 63));
+  --accent-foreground: var(--primary);
+  --destructive: light-dark(rgb(226 85 7), rgb(255 133 73));
+  --border: light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%));
+  --input: light-dark(
+    rgb(26 28 31 / 11.8%),
+    color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+  );
+  --ring: light-dark(rgb(51 156 255), rgb(131 195 255 / 76%));
+  --font-size-base: 14px;
+  --viz-series-1: var(--primary);
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  --font-sans: -apple-system, system-ui, &quot;Segoe UI&quot;, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 430;
+  --font-weight-medium: 500;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --radius: 12.5px;
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+  --color-background-primary: var(--background);
+  --color-text-primary: var(--foreground);
+  --color-border-secondary: var(--border);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html &gt; body {
+  margin: 0;
+  padding: 5px;
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-normal);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: pointer;
+  font-weight: var(--viz-font-weight-medium);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+
+h1 {
+  font-size: var(--font-size-h1);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: superellipse(1.5);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+#widget &gt; :not(.card) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: none;
+  font-size: var(--font-size-tooltip);
+  line-height: var(--line-height-tooltip);
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.viz-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+small,
+.text-small,
+.viz-badge {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+.btn {
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn-primary {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: padding-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: padding-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  padding: 0;
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  min-height: 26px;
+  margin-right: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: 28px;
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: superellipse(1.5);
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 32px 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-check {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  border-color: var(--input);
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background-color: var(--secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 2px solid var(--primary);
+  background:
+    radial-gradient(circle, var(--primary-foreground) 0 2.5px, transparent 3px),
+    var(--primary);
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--primary);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 0;
+  accent-color: var(--primary);
+  background: linear-gradient(
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 7%, transparent)
+    )
+    center / 100% 2px no-repeat;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+    [aria-pressed=&quot;true&quot;],
+    [aria-selected=&quot;true&quot;],
+    .is-selected
+  ) {
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div id=&quot;real-time-antivirus-flow&quot;&gt;
+  &lt;div class=&quot;viz-controls&quot; aria-label=&quot;Diagram downloads&quot;&gt;
+    &lt;label class=&quot;form-label&quot; for=&quot;antivirus-flow-view&quot;&gt;Diagram section&lt;/label&gt;
+    &lt;select class=&quot;form-select&quot; id=&quot;antivirus-flow-view&quot;&gt;
+      &lt;option value=&quot;full&quot;&gt;Full flow&lt;/option&gt;
+      &lt;option value=&quot;triggers&quot;&gt;1. Automatic triggers&lt;/option&gt;
+      &lt;option value=&quot;orchestration&quot;&gt;2. Background orchestration&lt;/option&gt;
+      &lt;option value=&quot;collection&quot;&gt;3. Evidence collection&lt;/option&gt;
+      &lt;option value=&quot;detection&quot;&gt;4. Detection engines&lt;/option&gt;
+      &lt;option value=&quot;decision&quot;&gt;5. Risk decision&lt;/option&gt;
+      &lt;option value=&quot;response&quot;&gt;6. Response and action&lt;/option&gt;
+      &lt;option value=&quot;reporting&quot;&gt;7. Storage and reporting&lt;/option&gt;
+    &lt;/select&gt;
+    &lt;button class=&quot;btn btn-primary&quot; id=&quot;download-antivirus-svg&quot; type=&quot;button&quot; disabled&gt;
+      &lt;i data-lucide=&quot;download&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;
+      Download SVG
+    &lt;/button&gt;
+    &lt;button class=&quot;btn&quot; id=&quot;download-antivirus-png&quot; type=&quot;button&quot; disabled&gt;
+      &lt;i data-lucide=&quot;image&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;
+      Download PNG
+    &lt;/button&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;card text-small&quot; id=&quot;antivirus-flow-description&quot; aria-live=&quot;polite&quot;&gt;&lt;/div&gt;
+
+  &lt;pre class=&quot;mermaid&quot; id=&quot;antivirus-flow-diagram&quot; aria-label=&quot;Detailed real-time Android antivirus flow&quot;&gt;&lt;/pre&gt;
+&lt;/div&gt;
+
+&lt;style&gt;
+  #real-time-antivirus-flow .mermaid {
+    margin: 1rem 0 0;
+    background: transparent;
+  }
+
+  #real-time-antivirus-flow .mermaid svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+&lt;/style&gt;
+
+&lt;script type=&quot;module&quot;&gt;
+  import mermaid from &quot;https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs&quot;;
+
+  const root = document.getElementById(&quot;real-time-antivirus-flow&quot;);
+  const diagram = root.querySelector(&quot;#antivirus-flow-diagram&quot;);
+  const description = root.querySelector(&quot;#antivirus-flow-description&quot;);
+  const viewSelect = root.querySelector(&quot;#antivirus-flow-view&quot;);
+  const svgButton = root.querySelector(&quot;#download-antivirus-svg&quot;);
+  const pngButton = root.querySelector(&quot;#download-antivirus-png&quot;);
+
+  const descriptions = {
+    full: &quot;Read from top to bottom: Android triggers a scan, AVEngine collects evidence, several engines analyze it, one decision engine chooses a verdict, and the result is handled and reported.&quot;,
+    triggers: &quot;AVEngine starts automatically when an app is installed or updated, after a restart, during the first inventory, or from a scheduled rescan.&quot;,
+    orchestration: &quot;The receiver creates a reliable background job. WorkManager performs normal scans; a visible foreground service is reserved for long scans.&quot;,
+    collection: &quot;AVEngine gathers facts about the app before judging it: identity, permissions, components, signer, installer, hashes, and accessible APK code.&quot;,
+    detection: &quot;Independent engines inspect different evidence. They report findings to one collector; no single weak signal decides the final verdict.&quot;,
+    decision: &quot;Rules combine all findings into an explainable score and confidence level, then select CLEAN, SUSPICIOUS, HIGH RISK, or MALICIOUS.&quot;,
+    response: &quot;Normal Android can warn the user and open uninstall settings. Accessible APK files can be quarantined; managed devices can also suspend apps.&quot;,
+    reporting: &quot;Every result is saved locally, queued safely for the backend, stored centrally, and shown on the administrator dashboard.&quot;
+  };
+
+  const diagrams = {
+    full: String.raw`flowchart TD
+    START[&quot;User enables protection once&quot;]
+
+    subgraph TRIGGERS[&quot;1. AUTOMATIC TRIGGERS - What starts a scan?&quot;]
+        T1[&quot;Initial installed-app inventory&quot;]
+        T2[&quot;Application installed&lt;br/&gt;PACKAGE_ADDED&quot;]
+        T3[&quot;Application updated&lt;br/&gt;PACKAGE_REPLACED&quot;]
+        T4[&quot;Device restarted&quot;]
+        T5[&quot;Scheduled security rescan&quot;]
+    end
+
+    subgraph ORCHESTRATION[&quot;2. BACKGROUND ORCHESTRATION - How is the scan started safely?&quot;]
+        O1[&quot;Package Event Receiver&quot;]
+        O2[&quot;WorkManager analysis job&quot;]
+        O3[&quot;Foreground service&lt;br/&gt;for long visible scans&quot;]
+        O4[&quot;Check SHA-256 result cache&quot;]
+    end
+
+    subgraph COLLECTION[&quot;3. EVIDENCE COLLECTION - What facts do we read from the app?&quot;]
+        C1[&quot;Package metadata&quot;]
+        C2[&quot;Permissions and target SDK&quot;]
+        C3[&quot;Activities, services,&lt;br/&gt;receivers and providers&quot;]
+        C4[&quot;Certificate and signer&quot;]
+        C5[&quot;Installer source&quot;]
+        C6[&quot;APK hashes and code&lt;br/&gt;when Android permits access&quot;]
+    end
+
+    subgraph DETECTION[&quot;4. DETECTION ENGINES - How do we look for threats?&quot;]
+        D1[&quot;Local hash signatures&quot;]
+        D2[&quot;Manifest risk analyzer&quot;]
+        D3[&quot;Exported-component analyzer&quot;]
+        D4[&quot;Certificate analyzer&quot;]
+        D5[&quot;DEX and API analyzer&quot;]
+        D6[&quot;String and IOC extractor&quot;]
+        D7[&quot;Native library analyzer&quot;]
+        D8[&quot;YARA rule engine&quot;]
+        D9[&quot;VirusTotal hash reputation&quot;]
+    end
+
+    subgraph DECISION[&quot;5. EXPLAINABLE DECISION - How is the final verdict chosen?&quot;]
+        R1[&quot;Collect all evidence&quot;]
+        R2[&quot;Run multi-condition rules&quot;]
+        R3[&quot;Calculate risk score&lt;br/&gt;and confidence&quot;]
+        R4{&quot;Final verdict&quot;}
+    end
+
+    subgraph RESPONSE[&quot;6. RESPONSE - What happens after detection?&quot;]
+        A1[&quot;CLEAN&lt;br/&gt;Save result silently&quot;]
+        A2[&quot;SUSPICIOUS&lt;br/&gt;Notify and explain risks&quot;]
+        A3[&quot;HIGH RISK&lt;br/&gt;Urgent warning&quot;]
+        A4[&quot;MALICIOUS&lt;br/&gt;Confirmed known threat&quot;]
+        A5[&quot;Open uninstall or app settings&quot;]
+        A6[&quot;Quarantine accessible APK file&quot;]
+        A7[&quot;Enterprise mode:&lt;br/&gt;suspend or block application&quot;]
+    end
+
+    subgraph REPORTING[&quot;7. HISTORY AND REPORTING - Where does the result go?&quot;]
+        S1[&quot;Room local database&quot;]
+        S2[&quot;Risk and scan history&quot;]
+        S3[&quot;Quarantine records&quot;]
+        S4[&quot;Reliable telemetry queue&quot;]
+        S5[&quot;Authenticated backend&quot;]
+        S6[&quot;PostgreSQL database&quot;]
+        S7[&quot;Admin dashboard&quot;]
+    end
+
+    START --&gt; T1
+    START --&gt; O1
+    T1 --&gt; O2
+    T2 --&gt; O1
+    T3 --&gt; O1
+    T4 --&gt; O2
+    T5 --&gt; O2
+    O1 --&gt; O2
+    O2 --&gt; O4
+    O2 --&gt;|&quot;Long analysis&quot;| O3
+    O4 --&gt; C1
+    C1 --&gt; C2
+    C1 --&gt; C3
+    C1 --&gt; C4
+    C1 --&gt; C5
+    C1 --&gt; C6
+    C2 --&gt; D2
+    C3 --&gt; D3
+    C4 --&gt; D4
+    C5 --&gt; R1
+    C6 --&gt; D1
+    C6 --&gt; D5
+    C6 --&gt; D6
+    C6 --&gt; D7
+    C6 --&gt; D8
+    C6 --&gt;|&quot;SHA-256 only&quot;| D9
+    D1 --&gt; R1
+    D2 --&gt; R1
+    D3 --&gt; R1
+    D4 --&gt; R1
+    D5 --&gt; R1
+    D6 --&gt; R1
+    D7 --&gt; R1
+    D8 --&gt; R1
+    D9 --&gt; R1
+    R1 --&gt; R2 --&gt; R3 --&gt; R4
+    R4 --&gt;|&quot;0-39&quot;| A1
+    R4 --&gt;|&quot;40-79&quot;| A2
+    R4 --&gt;|&quot;80-100&quot;| A3
+    R4 --&gt;|&quot;Confirmed threat&quot;| A4
+    A2 --&gt; A5
+    A3 --&gt; A5
+    A4 --&gt; A5
+    A4 --&gt;|&quot;APK accessible in storage&quot;| A6
+    A4 --&gt;|&quot;Managed device&quot;| A7
+    A1 --&gt; S1
+    A2 --&gt; S1
+    A3 --&gt; S1
+    A4 --&gt; S1
+    A6 --&gt; S3
+    A7 --&gt; S1
+    S1 --&gt; S2
+    S1 --&gt; S4
+    S3 --&gt; S4
+    S4 --&gt; S5 --&gt; S6 --&gt; S7`,
+
+    triggers: String.raw`flowchart LR
+    START[&quot;Protection enabled once&quot;]
+    T1[&quot;Initial inventory&lt;br/&gt;Scan apps already installed&quot;]
+    T2[&quot;PACKAGE_ADDED&lt;br/&gt;A new app was installed&quot;]
+    T3[&quot;PACKAGE_REPLACED&lt;br/&gt;An app was updated&quot;]
+    T4[&quot;Device restarted&lt;br/&gt;Resume protection&quot;]
+    T5[&quot;Scheduled rescan&lt;br/&gt;Check for changed apps&quot;]
+    NEXT[&quot;Send event to scan orchestrator&quot;]
+    START --&gt; T1
+    START --&gt; T2
+    START --&gt; T3
+    START --&gt; T4
+    START --&gt; T5
+    T1 --&gt; NEXT
+    T2 --&gt; NEXT
+    T3 --&gt; NEXT
+    T4 --&gt; NEXT
+    T5 --&gt; NEXT`,
+
+    orchestration: String.raw`flowchart LR
+    EVENT[&quot;Android package event&quot;] --&gt; RECEIVER[&quot;Package Event Receiver&lt;br/&gt;Reads the changed package name&quot;]
+    RECEIVER --&gt; JOB[&quot;WorkManager job&lt;br/&gt;Reliable background analysis&quot;]
+    JOB --&gt; CACHE{&quot;Hash already analyzed?&quot;}
+    CACHE --&gt;|&quot;Yes&quot;| SAVED[&quot;Reuse cached report&quot;]
+    CACHE --&gt;|&quot;No&quot;| NEXT[&quot;Collect fresh evidence&quot;]
+    JOB --&gt;|&quot;Long visible scan&quot;| SERVICE[&quot;Foreground service&lt;br/&gt;Shows a permanent notification&quot;]`,
+
+    collection: String.raw`flowchart TD
+    INPUT[&quot;Package selected automatically by event&quot;] --&gt; META[&quot;Package metadata&lt;br/&gt;Identity and version&quot;]
+    META --&gt; PERMS[&quot;Permissions and target SDK&quot;]
+    META --&gt; COMPONENTS[&quot;Activities, services,&lt;br/&gt;receivers and providers&quot;]
+    META --&gt; CERT[&quot;Certificate and signer&quot;]
+    META --&gt; INSTALLER[&quot;Installer source&quot;]
+    META --&gt; CODE[&quot;Hashes and accessible APK code&quot;]
+    PERMS --&gt; NEXT[&quot;Send evidence to detection engines&quot;]
+    COMPONENTS --&gt; NEXT
+    CERT --&gt; NEXT
+    INSTALLER --&gt; NEXT
+    CODE --&gt; NEXT`,
+
+    detection: String.raw`flowchart TD
+    INPUT[&quot;Collected app evidence&quot;]
+    INPUT --&gt; D1[&quot;Local hash signatures&lt;br/&gt;Known malicious files&quot;]
+    INPUT --&gt; D2[&quot;Manifest analyzer&lt;br/&gt;Permissions and settings&quot;]
+    INPUT --&gt; D3[&quot;Exported components&lt;br/&gt;Public attack surface&quot;]
+    INPUT --&gt; D4[&quot;Certificate analyzer&lt;br/&gt;Signer trust&quot;]
+    INPUT --&gt; D5[&quot;DEX and API analyzer&lt;br/&gt;Suspicious code calls&quot;]
+    INPUT --&gt; D6[&quot;String and IOC extractor&lt;br/&gt;URLs, IPs and commands&quot;]
+    INPUT --&gt; D7[&quot;Native library analyzer&lt;br/&gt;Embedded .so code&quot;]
+    INPUT --&gt; D8[&quot;YARA rules&lt;br/&gt;Known threat patterns&quot;]
+    INPUT --&gt; D9[&quot;VirusTotal reputation&lt;br/&gt;Hash-only cloud lookup&quot;]
+    D1 --&gt; OUTPUT[&quot;Collect every finding&quot;]
+    D2 --&gt; OUTPUT
+    D3 --&gt; OUTPUT
+    D4 --&gt; OUTPUT
+    D5 --&gt; OUTPUT
+    D6 --&gt; OUTPUT
+    D7 --&gt; OUTPUT
+    D8 --&gt; OUTPUT
+    D9 --&gt; OUTPUT`,
+
+    decision: String.raw`flowchart LR
+    EVIDENCE[&quot;All engine findings&quot;] --&gt; RULES[&quot;Multi-condition rules&lt;br/&gt;Combine related signals&quot;]
+    RULES --&gt; SCORE[&quot;Risk score and confidence&lt;br/&gt;Include readable reasons&quot;]
+    SCORE --&gt; VERDICT{&quot;Final verdict&quot;}
+    VERDICT --&gt;|&quot;0-39&quot;| CLEAN[&quot;CLEAN&quot;]
+    VERDICT --&gt;|&quot;40-79&quot;| SUSPICIOUS[&quot;SUSPICIOUS&quot;]
+    VERDICT --&gt;|&quot;80-100&quot;| HIGH[&quot;HIGH RISK&quot;]
+    VERDICT --&gt;|&quot;Known confirmed threat&quot;| MALICIOUS[&quot;MALICIOUS&quot;]`,
+
+    response: String.raw`flowchart TD
+    VERDICT{&quot;Final verdict&quot;}
+    VERDICT --&gt; CLEAN[&quot;CLEAN&lt;br/&gt;Save silently&quot;]
+    VERDICT --&gt; SUSPICIOUS[&quot;SUSPICIOUS&lt;br/&gt;Explain risks&quot;]
+    VERDICT --&gt; HIGH[&quot;HIGH RISK&lt;br/&gt;Urgent warning&quot;]
+    VERDICT --&gt; MALICIOUS[&quot;MALICIOUS&lt;br/&gt;Confirmed threat&quot;]
+    SUSPICIOUS --&gt; SETTINGS[&quot;Open app settings or uninstall screen&quot;]
+    HIGH --&gt; SETTINGS
+    MALICIOUS --&gt; SETTINGS
+    MALICIOUS --&gt;|&quot;APK file accessible&quot;| QUARANTINE[&quot;Encrypt and quarantine APK file&quot;]
+    MALICIOUS --&gt;|&quot;Managed enterprise device&quot;| BLOCK[&quot;Suspend or block installed app&quot;]
+    CLEAN --&gt; NEXT[&quot;Record result&quot;]
+    SETTINGS --&gt; NEXT
+    QUARANTINE --&gt; NEXT
+    BLOCK --&gt; NEXT`,
+
+    reporting: String.raw`flowchart LR
+    RESULT[&quot;Analysis result&quot;] --&gt; ROOM[&quot;Room local database&quot;]
+    ROOM --&gt; HISTORY[&quot;Risk and scan history&quot;]
+    ROOM --&gt; QUARANTINE[&quot;Quarantine records&quot;]
+    ROOM --&gt; QUEUE[&quot;Reliable telemetry queue&quot;]
+    QUARANTINE --&gt; QUEUE
+    QUEUE --&gt; API[&quot;Authenticated backend&quot;]
+    API --&gt; DB[&quot;PostgreSQL database&quot;]
+    DB --&gt; DASHBOARD[&quot;Admin dashboard&quot;]`
+  };
+
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: &quot;strict&quot;,
+    theme: window.matchMedia(&quot;(prefers-color-scheme: dark)&quot;).matches ? &quot;dark&quot; : &quot;default&quot;
+  });
+
+  let renderedSvg = null;
+
+  async function renderDiagram(view) {
+    svgButton.disabled = true;
+    pngButton.disabled = true;
+    description.textContent = descriptions[view];
+    diagram.removeAttribute(&quot;data-processed&quot;);
+    diagram.textContent = diagrams[view];
+    await mermaid.run({ nodes: [diagram] });
+    renderedSvg = diagram.querySelector(&quot;svg&quot;);
+
+    if (renderedSvg) {
+      renderedSvg.setAttribute(&quot;role&quot;, &quot;img&quot;);
+      renderedSvg.setAttribute(&quot;aria-label&quot;, `${viewSelect.selectedOptions[0].text} antivirus flow`);
+      svgButton.disabled = false;
+      pngButton.disabled = false;
+    }
+  }
+
+  function serializedSvg(canvasSafe = false) {
+    const copy = renderedSvg.cloneNode(true);
+    copy.setAttribute(&quot;xmlns&quot;, &quot;http://www.w3.org/2000/svg&quot;);
+
+    if (canvasSafe) {
+      const sourceLabels = Array.from(renderedSvg.querySelectorAll(&quot;foreignObject&quot;));
+      const copiedLabels = Array.from(copy.querySelectorAll(&quot;foreignObject&quot;));
+
+      copiedLabels.forEach((foreignObject, index) =&gt; {
+        const source = sourceLabels[index];
+        const htmlLabel = source.querySelector(&quot;div&quot;) || source;
+        const rawLines = (htmlLabel.innerText || htmlLabel.textContent || &quot;&quot;)
+          .split(/\r?\n/)
+          .map((line) =&gt; line.trim())
+          .filter(Boolean);
+        const lines = rawLines.length &gt; 0 ? rawLines : [&quot;&quot;];
+        const x = Number.parseFloat(foreignObject.getAttribute(&quot;x&quot;) || &quot;0&quot;);
+        const y = Number.parseFloat(foreignObject.getAttribute(&quot;y&quot;) || &quot;0&quot;);
+        const width = Number.parseFloat(foreignObject.getAttribute(&quot;width&quot;) || &quot;0&quot;);
+        const height = Number.parseFloat(foreignObject.getAttribute(&quot;height&quot;) || &quot;0&quot;);
+        const style = getComputedStyle(htmlLabel);
+        const fontSize = Number.parseFloat(style.fontSize) || 16;
+        const lineHeight = fontSize * 1.2;
+        const centerX = x + width / 2;
+        const centerY = y + height / 2;
+        const textNode = document.createElementNS(&quot;http://www.w3.org/2000/svg&quot;, &quot;text&quot;);
+
+        textNode.setAttribute(&quot;x&quot;, String(centerX));
+        textNode.setAttribute(&quot;y&quot;, String(centerY));
+        textNode.setAttribute(&quot;text-anchor&quot;, &quot;middle&quot;);
+        textNode.setAttribute(&quot;dominant-baseline&quot;, &quot;middle&quot;);
+        textNode.setAttribute(&quot;fill&quot;, style.color);
+        textNode.setAttribute(&quot;font-family&quot;, style.fontFamily);
+        textNode.setAttribute(&quot;font-size&quot;, `${fontSize}px`);
+        textNode.setAttribute(&quot;font-weight&quot;, style.fontWeight);
+
+        lines.forEach((line, lineIndex) =&gt; {
+          const tspan = document.createElementNS(&quot;http://www.w3.org/2000/svg&quot;, &quot;tspan&quot;);
+          tspan.setAttribute(&quot;x&quot;, String(centerX));
+          tspan.setAttribute(
+            &quot;dy&quot;,
+            lineIndex === 0
+              ? `${-((lines.length - 1) * lineHeight) / 2}px`
+              : `${lineHeight}px`
+          );
+          tspan.textContent = line;
+          textNode.appendChild(tspan);
+        });
+
+        foreignObject.replaceWith(textNode);
+      });
+    }
+
+    return new XMLSerializer().serializeToString(copy);
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement(&quot;a&quot;);
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() =&gt; URL.revokeObjectURL(url), 1000);
+  }
+
+  svgButton.addEventListener(&quot;click&quot;, () =&gt; {
+    const view = viewSelect.value;
+    downloadBlob(
+      new Blob([serializedSvg()], { type: &quot;image/svg+xml;charset=utf-8&quot; }),
+      `real-time-antivirus-flow-${view}.svg`
+    );
+  });
+
+  pngButton.addEventListener(&quot;click&quot;, () =&gt; {
+    const view = viewSelect.value;
+    pngButton.dataset.exportStatus = &quot;rendering&quot;;
+    const source = serializedSvg(true);
+    const image = new Image();
+    const imageUrl = URL.createObjectURL(
+      new Blob([source], { type: &quot;image/svg+xml;charset=utf-8&quot; })
+    );
+
+    image.onload = () =&gt; {
+      const viewBox = renderedSvg.viewBox.baseVal;
+      const width = Math.max(1, Math.ceil(viewBox.width || renderedSvg.clientWidth));
+      const height = Math.max(1, Math.ceil(viewBox.height || renderedSvg.clientHeight));
+      const scale = Math.max(1, Math.min(3, 5000 / width, 5000 / height));
+      const canvas = document.createElement(&quot;canvas&quot;);
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      const context = canvas.getContext(&quot;2d&quot;);
+      context.scale(scale, scale);
+      context.drawImage(image, 0, 0, width, height);
+      canvas.toBlob((blob) =&gt; {
+        if (blob) {
+          pngButton.dataset.exportStatus = &quot;created&quot;;
+          downloadBlob(blob, `real-time-antivirus-flow-${view}.png`);
+        } else {
+          pngButton.dataset.exportStatus = &quot;failed&quot;;
+        }
+        URL.revokeObjectURL(imageUrl);
+      }, &quot;image/png&quot;);
+    };
+
+    image.src = imageUrl;
+  });
+
+  viewSelect.addEventListener(&quot;change&quot;, async () =&gt; {
+    await renderDiagram(viewSelect.value);
+  });
+
+  await renderDiagram(&quot;full&quot;);
+&lt;/script&gt;
+
+&lt;script src=&quot;https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  if (window.FloatingUIDOM == null) {
+    return;
+  }
+  const { autoUpdate, computePosition, flip, offset, shift, size } =
+    window.FloatingUIDOM;
+  const tooltipPlacements = new Set([&quot;top&quot;, &quot;right&quot;, &quot;bottom&quot;, &quot;left&quot;]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  const hoverDelay = 700;
+  const skipDelay = 300;
+  let activeTrigger = null;
+  let pendingTrigger = null;
+  let tooltip = null;
+  let openTimeout = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let skipDelayUntil = 0;
+
+  const getTrigger = (target) =&gt;
+    target?.nodeType === Node.ELEMENT_NODE
+      ? target.closest(&quot;[data-tooltip]&quot;)
+      : null;
+  const containsTarget = (trigger, target) =&gt;
+    target?.nodeType != null &amp;&amp; trigger.contains(target);
+  const getContent = (trigger) =&gt;
+    trigger.getAttribute(&quot;data-tooltip&quot;)?.trim() ?? &quot;&quot;;
+  const getPlacement = (trigger) =&gt; {
+    const placement = trigger.getAttribute(&quot;data-tooltip-placement&quot;);
+    return tooltipPlacements.has(placement) ? placement : &quot;top&quot;;
+  };
+  const getTooltip = () =&gt; {
+    if (tooltip == null) {
+      tooltip = document.createElement(&quot;div&quot;);
+      tooltip.id = tooltipId;
+      tooltip.className = &quot;tooltip&quot;;
+      tooltip.setAttribute(&quot;role&quot;, &quot;tooltip&quot;);
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) =&gt; {
+    const ids = new Set(
+      (trigger.getAttribute(&quot;aria-describedby&quot;) ?? &quot;&quot;)
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute(&quot;aria-describedby&quot;);
+    } else {
+      trigger.setAttribute(&quot;aria-describedby&quot;, [...ids].join(&quot; &quot;));
+    }
+  };
+  const clearOpenTimeout = () =&gt; {
+    if (openTimeout != null) {
+      window.clearTimeout(openTimeout);
+      openTimeout = null;
+    }
+    pendingTrigger = null;
+  };
+  const closeTooltip = (activateSkipDelay = true) =&gt; {
+    clearOpenTimeout();
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+    if (activateSkipDelay) {
+      skipDelayUntil = Date.now() + skipDelay;
+    }
+  };
+  const updatePosition = (trigger, floating) =&gt; {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-width&quot;,
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-height&quot;,
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: &quot;fixed&quot;,
+    })
+      .then(({ x, y }) =&gt; {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = &quot;visible&quot;;
+      })
+      .catch(() =&gt; {
+        if (activeTrigger === trigger &amp;&amp; request === positionRequest) {
+          closeTooltip(false);
+        }
+      });
+  };
+  const openTooltip = (trigger) =&gt; {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    clearOpenTimeout();
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = &quot;hidden&quot;;
+    floating.style.transform = &quot;translate(0, 0)&quot;;
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    autoUpdateCleanup = autoUpdate(trigger, floating, () =&gt; {
+      updatePosition(trigger, floating);
+    });
+  };
+  const requestOpen = (trigger, immediate = false) =&gt; {
+    if (
+      getContent(trigger).length === 0 ||
+      activeTrigger === trigger ||
+      pendingTrigger === trigger
+    ) {
+      return;
+    }
+    clearOpenTimeout();
+    pendingTrigger = trigger;
+    const delay =
+      immediate || activeTrigger != null || Date.now() &lt; skipDelayUntil
+        ? 0
+        : hoverDelay;
+    if (delay === 0) {
+      openTooltip(trigger);
+      return;
+    }
+    openTimeout = window.setTimeout(() =&gt; {
+      openTimeout = null;
+      pendingTrigger = null;
+      openTooltip(trigger);
+    }, delay);
+  };
+  const handlePointerOpen = (event) =&gt; {
+    if (event.pointerType === &quot;touch&quot;) {
+      return;
+    }
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    requestOpen(trigger);
+  };
+  const handleLeave = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger?.matches(&quot;:focus-visible&quot;)) {
+      requestOpen(trigger, true);
+    }
+  };
+  const handleKeyDown = (event) =&gt; {
+    if (event.key === &quot;Escape&quot;) {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const destroy = () =&gt; {
+    closeTooltip(false);
+    document.removeEventListener(&quot;pointerover&quot;, handlePointerOpen);
+    document.removeEventListener(&quot;pointerout&quot;, handleLeave);
+    document.removeEventListener(&quot;focusin&quot;, handleFocusIn);
+    document.removeEventListener(&quot;focusout&quot;, handleLeave);
+    document.removeEventListener(&quot;keydown&quot;, handleKeyDown);
+    document.removeEventListener(&quot;contextmenu&quot;, handleContextMenu);
+    tooltip = null;
+  };
+
+  document.addEventListener(&quot;pointerover&quot;, handlePointerOpen);
+  document.addEventListener(&quot;pointerout&quot;, handleLeave);
+  document.addEventListener(&quot;focusin&quot;, handleFocusIn);
+  document.addEventListener(&quot;focusout&quot;, handleLeave);
+  document.addEventListener(&quot;keydown&quot;, handleKeyDown);
+  document.addEventListener(&quot;contextmenu&quot;, handleContextMenu);
+  window.addEventListener(&quot;pagehide&quot;, destroy, { once: true });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-lucide&quot; async src=&quot;https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  const initialize = () =&gt; {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById(&quot;codex-visualization-lucide&quot;)
+    ?.addEventListener(&quot;load&quot;, initialize, { once: true });
+})();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+</body>
+</html>

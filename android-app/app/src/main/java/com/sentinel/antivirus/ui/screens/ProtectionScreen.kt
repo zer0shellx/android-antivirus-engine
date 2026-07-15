@@ -120,7 +120,7 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
         FeedItem("Blocked install: Calculator Pro", "Accessibility + camera capture in a background service", RD, true, "2m"),
         FeedItem("Analyzed: WhatsApp update", "Hash matched Play Store · clean", GR, false, "1h"),
         FeedItem("Flagged: TV Remote Control", "Banking-trojan behavior pattern", RD, true, "1d"),
-        FeedItem("Analyzed: Spotify update", "VirusTotal 0/68 · clean", GR, false, "2d")
+        FeedItem("Analyzed: Spotify update", "Signature database · no match · clean", GR, false, "2d")
     ) else listOf(
         FeedItem("Monitoring paused", "Turn protection on to resume real-time analysis", FAINT, false, "now")
     )

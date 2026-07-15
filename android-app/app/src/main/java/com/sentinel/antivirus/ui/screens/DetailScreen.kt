@@ -60,7 +60,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     // ---- tabs ----
     val tabDefs = listOf(
         "overview" to "Overview", "perms" to "Permissions", "services" to "Services",
-        "vt" to "VirusTotal", "behavior" to "Behavior"
+        "signature" to "Signature", "behavior" to "Behavior"
     )
     val tabsRow = row().apply { gravity = Gravity.BOTTOM }
     tabDefs.forEach { (key, label) ->
@@ -87,7 +87,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     when (tab) {
         "perms" -> detailPerms(ui, app, content)
         "services" -> detailServices(ui, app, content)
-        "vt" -> detailVt(ui, app, content)
+        "signature" -> detailSignature(ui, app, content)
         "behavior" -> detailBehavior(ui, app, content)
         else -> detailOverview(ui, app, content)
     }
@@ -176,44 +176,43 @@ private fun Ui.labeled(label: String, value: String, valueColor: Int): View {
     return text(sb, 12, roboto(400), MUTED)
 }
 
-private fun detailVt(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
-    val total = 68
-    val m = app.vt.m; val s = app.vt.s; val clean = total - m - s
-    val vtColor = if (m > 0) RD else if (s > 0) AM else GR
+private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
+    val sig = app.sig
+    val sha = RiskEngine.hashFor(app.id)
+    val pillText = 0xFF07121A.toInt()
 
-    val card = col().apply { background = rounded(CARD_ALT, 16, alpha(vtColor, 0.27f), 1) }
-    card.pad(18, 18, 18, 18)
-    val ratioRow = row()
-    ratioRow.add(text("Detection ratio", 12, roboto(400), MUTED), weight = 1f)
-    ratioRow.addView(text("${m + s}/$total", 22, sg(700), vtColor))
-    card.addView(ratioRow, LinearLayout.LayoutParams(MP, WC))
-    card.add(progressBar(Math.round((m + s).toFloat() / total * 100), vtColor, 8), MP, WC, top = dp(10))
-    val statRow = row()
-    fun vtStat(v: Int, label: String, c: Int): LinearLayout {
-        val st = col().apply { gravity = Gravity.CENTER }
-        st.addView(text(v.toString(), 18, sg(700), c).apply { gravity = Gravity.CENTER })
-        st.addView(text(label, 10, roboto(400), MUTED).apply { gravity = Gravity.CENTER })
-        return st
+    if (sig == null) {
+        val card = col().apply { background = rounded(CARD_ALT, 16, alpha(GR, 0.27f), 1) }
+        card.pad(18, 18, 18, 18)
+        val head = row()
+        head.add(text("Signature scan", 12, roboto(400), MUTED), weight = 1f)
+        head.addView(text("No match", 16, sg(700), GR))
+        card.addView(head, LinearLayout.LayoutParams(MP, WC))
+        card.add(text("File hash did not match any definition in the local signature database.", 12, roboto(400), SUBTLE, lineHeightMul = 1.45f), MP, WC, top = dp(10))
+        content.addView(card, LinearLayout.LayoutParams(MP, WC))
+    } else {
+        val c = RiskEngine.severityColor(sig.severity)
+        val card = col().apply { background = rounded(CARD_ALT, 16, alpha(c, 0.27f), 1) }
+        card.pad(18, 18, 18, 18)
+        val head = row()
+        head.add(text("Signature match", 12, roboto(400), MUTED), weight = 1f)
+        head.addView(text(sig.severity, 12, roboto(600), pillText, upper = true).apply {
+            background = rounded(c, 8); setPadding(dp(11), dp(4), dp(11), dp(4))
+        })
+        card.addView(head, LinearLayout.LayoutParams(MP, WC))
+        card.add(text(sig.name, 18, sg(700), TEXT), MP, WC, top = dp(10))
+        card.add(labeled("Category · ", sig.category, c), MP, WC, top = dp(6))
+        card.add(labeled("Matched on · ", sig.matchedHashType.uppercase(), SUBTLE), MP, WC, top = dp(3))
+        content.addView(card, LinearLayout.LayoutParams(MP, WC))
     }
-    statRow.add(vtStat(m, "Malicious", RD), 0, WC, weight = 1f)
-    statRow.add(vtStat(s, "Suspicious", AM), 0, WC, weight = 1f)
-    statRow.add(vtStat(clean, "Clean", GR), 0, WC, weight = 1f)
-    card.add(statRow, MP, WC, top = dp(14))
-    content.addView(card, LinearLayout.LayoutParams(MP, WC))
 
-    content.add(text("SHA-256 · ${RiskEngine.hashFor(app.id)}", 11, jb(400), FAINT).apply {
-        // allow wrapping of the long hash
-    }, MP, WC, top = dp(12), bottom = dp(8))
-
-    val vendors = if (app.vendors.isEmpty()) listOf("68 engines" to "clean") else app.vendors
-    vendors.forEachIndexed { i, (name, verdict) ->
-        val vrow = row().apply { background = rounded(CARD_ALT, 10, BORDER_FAINT, 1) }
-        vrow.pad(13, 10, 13, 10)
-        vrow.add(text(name, 13, roboto(500), SUBTLE), weight = 1f)
-        val clean2 = verdict == "clean"
-        vrow.addView(text(if (clean2) "Undetected" else verdict, 12, jb(500), if (clean2) GR else RD))
-        content.add(vrow, MP, WC, top = if (i == 0) 0 else dp(6))
-    }
+    content.add(text("SHA-256 · $sha", 11, jb(400), FAINT), MP, WC, top = dp(12))
+    content.add(
+        text(
+            "Checked against local signature database v${SampleData.signatureDbVersion} · ${SampleData.signatureDb.size} definitions.",
+            11, roboto(400), MUTED, lineHeightMul = 1.4f
+        ), MP, WC, top = dp(8), bottom = dp(8)
+    )
 }
 
 private fun detailBehavior(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
