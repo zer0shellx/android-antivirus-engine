@@ -388,8 +388,9 @@ class MainActivity : AppCompatActivity(), Nav {
         }
     }
 
-    private fun canDrawOverlays(): Boolean =
-        Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+    // The permission has been required since API 23; minSdk is 28, so it is
+    // always the runtime check that decides.
+    private fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(this)
 
     private fun requestOverlayPermission() {
         val intent = Intent(

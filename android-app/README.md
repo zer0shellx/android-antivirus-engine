@@ -16,8 +16,8 @@ See the repo root [README](../README.md) for the backend and signature pipeline.
 
 - Android Studio (Ladybug / Koala or newer)
 - JDK 17 (bundled with Android Studio)
-- Android SDK Platform 35 + Build-Tools 35
-- Min SDK 24, Target SDK 35
+- Android SDK Platform 34 + Build-Tools 34
+- Min SDK 28, Target SDK 34 (the brief's API 28-34 range)
 
 ## How to run
 
@@ -28,7 +28,7 @@ See the repo root [README](../README.md) for the backend and signature pipeline.
    ```
    This writes `app/src/main/assets/signing_key.pub`, which is compiled into the APK.
 2. **Open** this folder in Android Studio (`File ▸ Open`), let Gradle sync (8.9 / AGP 8.7.2 /
-   Kotlin 1.9.24), pick a device or emulator (API 24+), and press **Run ▶**.
+   Kotlin 1.9.24), pick a device or emulator (API 28-34), and press **Run ▶**.
    - `local.properties` points `sdk.dir` at the local SDK. If yours lives elsewhere, edit that line.
 3. Point the app at your backend: the emulator default `http://10.0.2.2:8000` already reaches the
    host. For a physical device, use **Settings → Backend URL**.

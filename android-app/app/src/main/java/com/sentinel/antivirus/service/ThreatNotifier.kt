@@ -82,14 +82,13 @@ object ThreatNotifier {
     )
 
     private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Threat alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
+        // Channels are mandatory from API 26; minSdk is 28, so no guard.
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Threat alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun post(context: Context, id: Int, notification: android.app.Notification) {

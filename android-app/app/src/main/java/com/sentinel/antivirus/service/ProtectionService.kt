@@ -68,17 +68,16 @@ class ProtectionService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Real-time protection",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Ongoing status of Sentinel real-time protection"
-                setShowBadge(false)
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        // Channels are mandatory from API 26; minSdk is 28, so no guard.
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Real-time protection",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Ongoing status of Sentinel real-time protection"
+            setShowBadge(false)
         }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification(): android.app.Notification {

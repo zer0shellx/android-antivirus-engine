@@ -77,11 +77,8 @@ class FloatingShieldService : Service() {
         bubble = null
     }
 
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+    // TYPE_PHONE was the pre-Oreo fallback; minSdk is 28, so it is unreachable.
+    private fun overlayType(): Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
     // ---- bubble ----------------------------------------------------------
     private fun addBubble() {
@@ -288,12 +285,11 @@ class FloatingShieldService : Service() {
 
     // ---- notification ----------------------------------------------------
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "Floating shield", NotificationManager.IMPORTANCE_MIN).apply {
-                setShowBadge(false)
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        // Channels are mandatory from API 26; minSdk is 28, so no guard.
+        val ch = NotificationChannel(CHANNEL_ID, "Floating shield", NotificationManager.IMPORTANCE_MIN).apply {
+            setShowBadge(false)
         }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
     private fun notification(): android.app.Notification {

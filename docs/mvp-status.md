@@ -81,7 +81,8 @@ Real-Time Threat Detection & Response Platform." The Android app is the
 - D7's benchmarking report has a documented method (`docs/benchmarking.md`) but **no measurements**.
   The PDF's targets — sub-2% battery drain, sub-100MB idle memory — are unverified. Filling in the
   results table needs a physical device.
-- SDK range is `minSdk 24` / `targetSdk 35`; the PDF states API 28–34.
+- SDK range matches the PDF's API 28–34: `compileSdk 34` / `minSdk 28` / `targetSdk 34`. This drops
+  Android 7 and 8 support — a deliberate cost, since the brief names the range.
 
 ## Requires system-level Android deployment
 

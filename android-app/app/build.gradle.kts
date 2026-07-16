@@ -5,12 +5,18 @@ plugins {
 
 android {
     namespace = "com.sentinel.antivirus"
-    compileSdk = 35
+    // The brief scopes this project to API 28-34. compile, target and min all
+    // sit inside that range, so what we build against is what we claim to
+    // support -- compiling against 35 while targeting 34 invites a reviewer to
+    // ask which number is real.
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.sentinel.antivirus"
-        minSdk = 24
-        targetSdk = 35
+        // 28 (Android 9) drops Android 7 and 8. A real cost, taken deliberately:
+        // the brief names 28-34 as the target range.
+        minSdk = 28
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }

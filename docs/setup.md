@@ -94,7 +94,7 @@ A Gradle wrapper is checked in. From `android-app/`:
 ```
 
 Install the APK (`app/build/outputs/apk/debug/app-debug.apk`) on a device/emulator
-(API 24+), or open `android-app/` in Android Studio and Run.
+(API 28-34), or open `android-app/` in Android Studio and Run.
 
 ## 5. Point the app at your backend
 
