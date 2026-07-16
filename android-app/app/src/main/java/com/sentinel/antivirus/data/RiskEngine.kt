@@ -23,9 +23,9 @@ object RiskEngine {
         return minOf(100, s)
     }
 
-    /** All apps with scores populated, highest risk first. */
+    /** All installed apps with scores populated, highest risk first. */
     fun computed(): List<AppInfo> =
-        SampleData.apps
+        AppRepository.apps
             .onEach { it.score = scoreOf(it) }
             .sortedByDescending { it.score }
 
@@ -72,7 +72,9 @@ object RiskEngine {
     fun highRisk(list: List<AppInfo>) = list.filter { it.score >= threshold }
     fun accessibilityApps(list: List<AppInfo>) = list.filter { it.perms.contains("Accessibility") }
     fun foregroundApps(list: List<AppInfo>) = list.filter { it.services.isNotEmpty() }
-    fun vtApps(list: List<AppInfo>) = list.filter { it.vt.m > 0 }
+    fun vtApps(list: List<AppInfo>) = list.filter {
+        (VtCache.results[it.pkg] as? com.sentinel.antivirus.network.VtResult.Report)?.let { r -> r.malicious > 0 } ?: false
+    }
 
     fun healthScore(list: List<AppInfo>): Int {
         val avg = Math.round(list.sumOf { it.score }.toDouble() / list.size).toInt()

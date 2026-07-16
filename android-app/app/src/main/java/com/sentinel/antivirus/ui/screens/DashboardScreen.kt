@@ -117,15 +117,18 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     permCard.add(permRow, MP, WC, top = dp(14))
     root.add(permCard, MP, WC, top = dp(14))
 
-    // ---- recent activity ----
-    root.add(sectionLabel("Recent activity"), MP, WC, top = dp(20))
+    // ---- highest-risk apps ----
+    root.add(sectionLabel("Top risk apps"), MP, WC, top = dp(20))
 
     val activityList = col()
-    val acts = listOf(
-        ActivityItem("Calculator Pro flagged", "Behavior engine · 2m ago", RD, "82"),
-        ActivityItem("Full scan completed", "today, 9:12", GR, "DONE"),
-        ActivityItem("TV Remote Control installed", "yesterday · sideloaded", AM, "91")
-    )
+    val threats = RiskEngine.highRisk(comp).ifEmpty { comp.take(3) }
+    val acts = if (threats.isEmpty()) {
+        listOf(ActivityItem("Scanning device…", "Building installed-app inventory", MUTED, ""))
+    } else {
+        threats.take(4).map { app ->
+            ActivityItem(app.name, app.pkg, RiskEngine.riskColor(app.score), app.score.toString())
+        }
+    }
     acts.forEachIndexed { i, a ->
         val rowItem = row().apply {
             gravity = Gravity.CENTER_VERTICAL

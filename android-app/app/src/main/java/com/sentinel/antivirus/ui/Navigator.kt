@@ -15,6 +15,9 @@ sealed class Screen {
 
     /** Passcode lock. mode = "setup" (create) or "disable" (gate turning protection off). */
     data class Lock(val mode: String) : Screen()
+
+    /** Live scan of installed apps' signatures against VirusTotal. */
+    data object VtScan : Screen()
 }
 
 /** Navigation surface handed to each screen builder. */
@@ -50,4 +53,10 @@ interface Nav {
     fun isShieldOn(): Boolean
 
     fun hasPasscode(): Boolean
+
+    /** Run a coroutine on the host's lifecycle scope (main dispatcher). */
+    fun launch(block: suspend () -> Unit)
+
+    /** Open the system file picker to scan an APK against VirusTotal. */
+    fun requestPickApk()
 }

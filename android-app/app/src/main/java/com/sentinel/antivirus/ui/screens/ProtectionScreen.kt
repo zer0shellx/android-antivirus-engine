@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -19,6 +20,8 @@ private data class FeedItem(
 fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     val on = nav.isProtectionOn()
     val accent = if (on) GR else RD
+    val comp = RiskEngine.computed()
+    val highRiskApps = RiskEngine.highRisk(comp)
 
     val root = col()
     root.pad(18, 14, 18, 90)
@@ -67,8 +70,8 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
         c.addView(text(label, 11, roboto(400), MUTED), LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
         return c
     }
-    statsRow.add(statCard(if (on) "146" else "—", CY, "Installs vetted"), 0, WC, weight = 1f, right = dp(5))
-    statsRow.add(statCard(if (on) "3" else "—", RD, "Blocked"), 0, WC, weight = 1f, left = dp(5))
+    statsRow.add(statCard(comp.size.toString(), CY, "Apps monitored"), 0, WC, weight = 1f, right = dp(5))
+    statsRow.add(statCard(highRiskApps.size.toString(), if (highRiskApps.isEmpty()) GR else RD, "High-risk apps"), 0, WC, weight = 1f, left = dp(5))
     root.add(statsRow, MP, WC, top = dp(14))
 
     // ---- controls ----
@@ -116,14 +119,13 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     // ---- live monitor ----
     root.add(sectionLabel("Live monitor"), MP, WC, top = dp(22), bottom = dp(10))
 
-    val feed = if (on) listOf(
-        FeedItem("Blocked install: Calculator Pro", "Accessibility + camera capture in a background service", RD, true, "2m"),
-        FeedItem("Analyzed: WhatsApp update", "Hash matched Play Store · clean", GR, false, "1h"),
-        FeedItem("Flagged: TV Remote Control", "Banking-trojan behavior pattern", RD, true, "1d"),
-        FeedItem("Analyzed: Spotify update", "VirusTotal 0/68 · clean", GR, false, "2d")
-    ) else listOf(
-        FeedItem("Monitoring paused", "Turn protection on to resume real-time analysis", FAINT, false, "now")
-    )
+    val feed = when {
+        !on -> listOf(FeedItem("Monitoring paused", "Turn protection on to resume real-time analysis", FAINT, false, "now"))
+        highRiskApps.isEmpty() -> listOf(FeedItem("No threats detected", "No installed app crossed the risk threshold", GR, false, "now"))
+        else -> highRiskApps.take(6).map { app ->
+            FeedItem("Flagged: ${app.name}", app.pkg, RD, true, "risk ${app.score}")
+        }
+    }
 
     val feedCol = col()
     feed.forEachIndexed { i, f ->

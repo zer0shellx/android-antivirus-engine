@@ -5,12 +5,18 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import com.sentinel.antivirus.core.HashUtil
 import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.AppInfo
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
+import com.sentinel.antivirus.data.VtCache
+import com.sentinel.antivirus.network.VirusTotal
+import com.sentinel.antivirus.network.VtResult
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) {
     val comp = RiskEngine.computed()
@@ -87,7 +93,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     when (tab) {
         "perms" -> detailPerms(ui, app, content)
         "services" -> detailServices(ui, app, content)
-        "vt" -> detailVt(ui, app, content)
+        "vt" -> detailVt(ui, nav, app, content)
         "behavior" -> detailBehavior(ui, app, content)
         else -> detailOverview(ui, app, content)
     }
@@ -176,43 +182,88 @@ private fun Ui.labeled(label: String, value: String, valueColor: Int): View {
     return text(sb, 12, roboto(400), MUTED)
 }
 
-private fun detailVt(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
-    val total = 68
-    val m = app.vt.m; val s = app.vt.s; val clean = total - m - s
-    val vtColor = if (m > 0) RD else if (s > 0) AM else GR
+private fun detailVt(ui: Ui, nav: Nav, app: AppInfo, content: LinearLayout) = with(ui) {
+    val cached = VtCache.results[app.pkg]
+    val hash = VtCache.hashes[app.pkg]
 
-    val card = col().apply { background = rounded(CARD_ALT, 16, alpha(vtColor, 0.27f), 1) }
-    card.pad(18, 18, 18, 18)
-    val ratioRow = row()
-    ratioRow.add(text("Detection ratio", 12, roboto(400), MUTED), weight = 1f)
-    ratioRow.addView(text("${m + s}/$total", 22, sg(700), vtColor))
-    card.addView(ratioRow, LinearLayout.LayoutParams(MP, WC))
-    card.add(progressBar(Math.round((m + s).toFloat() / total * 100), vtColor, 8), MP, WC, top = dp(10))
-    val statRow = row()
-    fun vtStat(v: Int, label: String, c: Int): LinearLayout {
-        val st = col().apply { gravity = Gravity.CENTER }
-        st.addView(text(v.toString(), 18, sg(700), c).apply { gravity = Gravity.CENTER })
-        st.addView(text(label, 10, roboto(400), MUTED).apply { gravity = Gravity.CENTER })
-        return st
+    fun runScan() {
+        nav.launch {
+            val h = VtCache.hashes[app.pkg]
+                ?: app.sourceDir?.let { sd -> withContext(Dispatchers.IO) { HashUtil.sha256OfFile(sd) } }
+                    ?.also { VtCache.hashes[app.pkg] = it }
+            VtCache.results[app.pkg] =
+                if (h == null) VtResult.Error("Can't read this app's APK") else VirusTotal.fileReport(h)
+            nav.replaceTop(Screen.Detail(app.id, "vt"))
+        }
     }
-    statRow.add(vtStat(m, "Malicious", RD), 0, WC, weight = 1f)
-    statRow.add(vtStat(s, "Suspicious", AM), 0, WC, weight = 1f)
-    statRow.add(vtStat(clean, "Clean", GR), 0, WC, weight = 1f)
-    card.add(statRow, MP, WC, top = dp(14))
-    content.addView(card, LinearLayout.LayoutParams(MP, WC))
 
-    content.add(text("SHA-256 · ${RiskEngine.hashFor(app.id)}", 11, jb(400), FAINT).apply {
-        // allow wrapping of the long hash
-    }, MP, WC, top = dp(12), bottom = dp(8))
+    if (hash != null) {
+        content.add(text("SHA-256 · $hash", 11, jb(400), FAINT).apply {
+            background = rounded(CARD_ALT, 10, BORDER_FAINT, 1); setPadding(dp(12), dp(10), dp(12), dp(10))
+        }, MP, WC, bottom = dp(12))
+    }
 
-    val vendors = if (app.vendors.isEmpty()) listOf("68 engines" to "clean") else app.vendors
-    vendors.forEachIndexed { i, (name, verdict) ->
-        val vrow = row().apply { background = rounded(CARD_ALT, 10, BORDER_FAINT, 1) }
-        vrow.pad(13, 10, 13, 10)
-        vrow.add(text(name, 13, roboto(500), SUBTLE), weight = 1f)
-        val clean2 = verdict == "clean"
-        vrow.addView(text(if (clean2) "Undetected" else verdict, 12, jb(500), if (clean2) GR else RD))
-        content.add(vrow, MP, WC, top = if (i == 0) 0 else dp(6))
+    fun scanButton(label: String) {
+        val btn = row().apply {
+            gravity = Gravity.CENTER
+            background = rounded(CY, 13)
+            onTap { runScan() }
+        }
+        btn.addView(text(label, 15, sg(600), ON_CY))
+        content.add(btn, MP, dp(46), top = dp(4))
+    }
+
+    when (cached) {
+        null -> {
+            content.add(text("Check this app's signature against 70+ antivirus engines on VirusTotal.", 13, roboto(400), MUTED, lineHeightMul = 1.5f), MP, WC, bottom = dp(12))
+            scanButton("Check on VirusTotal")
+        }
+        is VtResult.Report -> {
+            val m = cached.malicious; val s = cached.suspicious
+            val vtColor = if (m > 0) RD else if (s > 0) AM else GR
+            val card = col().apply { background = rounded(CARD_ALT, 16, alpha(vtColor, 0.27f), 1) }
+            card.pad(18, 18, 18, 18)
+            val ratioRow = row()
+            ratioRow.add(text("Detection ratio", 12, roboto(400), MUTED), weight = 1f)
+            ratioRow.addView(text("${m + s}/${cached.total}", 22, sg(700), vtColor))
+            card.addView(ratioRow, LinearLayout.LayoutParams(MP, WC))
+            card.add(progressBar(if (cached.total > 0) (m + s) * 100 / cached.total else 0, vtColor, 8), MP, WC, top = dp(10))
+            val statRow = row()
+            fun vtStat(v: Int, label: String, c: Int): LinearLayout {
+                val st = col().apply { gravity = Gravity.CENTER }
+                st.addView(text(v.toString(), 18, sg(700), c).apply { gravity = Gravity.CENTER })
+                st.addView(text(label, 10, roboto(400), MUTED).apply { gravity = Gravity.CENTER })
+                return st
+            }
+            statRow.add(vtStat(m, "Malicious", RD), 0, WC, weight = 1f)
+            statRow.add(vtStat(s, "Suspicious", AM), 0, WC, weight = 1f)
+            statRow.add(vtStat(cached.harmless + cached.undetected, "Clean", GR), 0, WC, weight = 1f)
+            card.add(statRow, MP, WC, top = dp(14))
+            content.addView(card, LinearLayout.LayoutParams(MP, WC))
+
+            if (cached.vendors.isNotEmpty()) {
+                content.add(text("Flagged by", 12, sg(600), MUTED, letterSpacing = 0.03f, upper = true), MP, WC, top = dp(14), bottom = dp(8))
+                cached.vendors.forEachIndexed { i, (engine, verdict) ->
+                    val vrow = row().apply { background = rounded(CARD_ALT, 10, BORDER_FAINT, 1) }
+                    vrow.pad(13, 10, 13, 10)
+                    vrow.add(text(engine, 13, roboto(500), SUBTLE), weight = 1f)
+                    vrow.addView(text(verdict, 12, jb(500), RD))
+                    content.add(vrow, MP, WC, top = if (i == 0) 0 else dp(6))
+                }
+            } else {
+                content.add(text("No engine flagged this app.", 12, roboto(400), MUTED), MP, WC, top = dp(12))
+            }
+        }
+        is VtResult.NotFound -> {
+            content.add(text("This app is not in the VirusTotal database yet.", 13, roboto(400), MUTED, lineHeightMul = 1.4f), MP, WC, bottom = dp(12))
+            scanButton("Re-check")
+        }
+        is VtResult.Error -> {
+            content.add(text("VirusTotal: ${cached.message}", 13, roboto(500), RD).apply {
+                background = rounded(alpha(RD, 0.1f), 12); setPadding(dp(14), dp(12), dp(14), dp(12))
+            }, MP, WC, bottom = dp(12))
+            scanButton("Try again")
+        }
     }
 }
 

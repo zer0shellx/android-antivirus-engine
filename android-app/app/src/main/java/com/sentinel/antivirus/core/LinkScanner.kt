@@ -31,7 +31,6 @@ object LinkScanner {
     fun scan(rawInput: String): Result {
         val url = rawInput.trim()
         val lower = url.lowercase(Locale.ROOT)
-        val hasScheme = lower.startsWith("http://") || lower.startsWith("https://")
         val afterScheme = lower.substringAfter("://", lower)
         val host = afterScheme.substringBefore("/").substringBefore("?").substringBefore("@").let {
             if (it.contains("@")) it.substringAfterLast("@") else it

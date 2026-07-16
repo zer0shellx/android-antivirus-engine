@@ -30,6 +30,13 @@ import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.LinkScanner
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.network.VirusTotal
+import com.sentinel.antivirus.network.VtResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -44,6 +51,7 @@ class FloatingShieldService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -71,6 +79,7 @@ class FloatingShieldService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        scope.cancel()
         panel?.let { runCatching { wm.removeView(it) } }
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
@@ -186,10 +195,9 @@ class FloatingShieldService : Service() {
 
         // input
         val input = EditText(ctx).apply {
-            hint = "https://example.com/login"
+            hint = "Paste a link to scan…"
             setHintTextColor(FAINT)
             setTextColor(TEXT)
-            setText("http://secure-login.account-verify.tk/free.apk")
             textSize = 13f
             typeface = jb(400)
             background = rounded(CARD_ALT, 12, BORDER_FAINT, 1)
@@ -207,7 +215,31 @@ class FloatingShieldService : Service() {
             background = rounded(CY, 13)
             setOnClickListener {
                 val q = input.text.toString().trim()
-                if (q.isNotEmpty()) renderResult(result, LinkScanner.scan(q))
+                if (q.isEmpty()) return@setOnClickListener
+                renderResult(result, LinkScanner.scan(q))
+                val vt = text("Checking VirusTotal…", 12, roboto(500), CY).apply {
+                    background = rounded(alpha(CY, 0.1f), 10)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                result.add(vt, MP, WC, top = dp(12))
+                scope.launch {
+                    when (val r = VirusTotal.scanUrl(q)) {
+                        is VtResult.Report -> {
+                            val c = if (r.malicious > 0) RD else if (r.suspicious > 0) AM else GR
+                            vt.setTextColor(c)
+                            vt.background = rounded(alpha(c, 0.1f), 10)
+                            vt.text = "VirusTotal · ${r.malicious + r.suspicious}/${r.total} engines flagged"
+                        }
+                        is VtResult.NotFound -> {
+                            vt.setTextColor(MUTED)
+                            vt.text = "VirusTotal · URL not previously seen"
+                        }
+                        is VtResult.Error -> {
+                            vt.setTextColor(AM)
+                            vt.text = "VirusTotal · ${r.message}"
+                        }
+                    }
+                }
             }
         }
         scanBtn.addView(tintedIcon(R.drawable.ic_search_sm, 16, ON_CY))
@@ -279,11 +311,12 @@ class FloatingShieldService : Service() {
         }
     }
 
-    /** Small helper: a tinted ImageView (Ui.icon lives in a UI package we avoid importing here). */
+    /** Small helper: a tinted ImageView sized to sizeDp (callers may override params). */
     private fun tintedIcon(res: Int, sizeDp: Int, tint: Int): android.widget.ImageView =
         android.widget.ImageView(this).apply {
             setImageResource(res)
             setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN)
+            layoutParams = android.view.ViewGroup.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))
         }
 
     // ---- notification ----------------------------------------------------

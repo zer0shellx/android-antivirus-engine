@@ -29,11 +29,13 @@ data class AppInfo(
     val perms: List<String>,
     val services: List<ServiceInfo>,
     val vendors: List<Pair<String, String>>,
-    val vt: Vt
+    val vt: Vt,
+    /** Absolute path to the base APK, used to compute the SHA-256 signature. */
+    val sourceDir: String? = null
 ) {
     /** Risk score is computed lazily by [RiskEngine]; carried here for sorted lists. */
     var score: Int = 0
-    val letter: String get() = name.take(1)
+    val letter: String get() = name.take(1).uppercase()
 }
 
 /** A weighted behavior indicator that contributes points to the risk score. */

@@ -147,7 +147,7 @@ fun lockScreen(ui: Ui, nav: Nav, mode: String): View = with(ui) {
     )
     rows.forEachIndexed { ri, keys ->
         val kr = row().apply { gravity = Gravity.CENTER }
-        keys.forEachIndexed { ci, k ->
+        keys.forEachIndexed { _, k ->
             val isBack = k == "⌫"
             val cell = FrameLayout(ctx)
             cell.addView(keyButton(k, isBack), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))

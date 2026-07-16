@@ -20,8 +20,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import android.provider.OpenableColumns
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.sentinel.antivirus.core.HashUtil
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.ApkScanState
+import com.sentinel.antivirus.data.AppRepository
+import com.sentinel.antivirus.network.VirusTotal
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
 import com.sentinel.antivirus.ui.Nav
@@ -39,6 +48,9 @@ class MainActivity : AppCompatActivity(), Nav {
 
     private val notifPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* status reflected by system */ }
+
+    private val pickApkLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> onApkPicked(uri) }
 
     private data class NavTab(val root: View, val icon: ImageView, val label: TextView)
     private val tabs = mutableListOf<NavTab>()
@@ -85,6 +97,12 @@ class MainActivity : AppCompatActivity(), Nav {
 
         stack.addLast(Screen.Dashboard)
         render()
+
+        // Load the real installed-app inventory, then refresh the screen.
+        lifecycleScope.launch {
+            AppRepository.ensureLoaded(applicationContext)
+            render()
+        }
     }
 
     override fun onResume() {
@@ -115,6 +133,51 @@ class MainActivity : AppCompatActivity(), Nav {
     override fun isProtectionOn(): Boolean = Prefs.protectionOn
     override fun isShieldOn(): Boolean = Prefs.shieldOn
     override fun hasPasscode(): Boolean = Prefs.hasPasscode()
+
+    override fun launch(block: suspend () -> Unit) {
+        lifecycleScope.launch { block() }
+    }
+
+    override fun requestPickApk() {
+        runCatching { pickApkLauncher.launch(arrayOf("*/*")) }
+    }
+
+    private fun onApkPicked(uri: Uri?) {
+        if (uri == null) return
+        val (name, sizeBytes) = queryFileMeta(uri)
+        ApkScanState.reset()
+        ApkScanState.fileName = name
+        ApkScanState.size = if (sizeBytes >= 1024 * 1024) "${sizeBytes / (1024 * 1024)} MB"
+        else if (sizeBytes > 0) "${sizeBytes / 1024} KB" else "—"
+        ApkScanState.scanning = true
+        if (stack.last() is Screen.Apk) render()
+
+        lifecycleScope.launch {
+            val hash = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openInputStream(uri)?.let { HashUtil.sha256OfStream(it) } }.getOrNull()
+            }
+            ApkScanState.hash = hash
+            if (hash != null) ApkScanState.result = VirusTotal.fileReport(hash)
+            ApkScanState.scanning = false
+            if (stack.last() is Screen.Apk) render()
+        }
+    }
+
+    private fun queryFileMeta(uri: Uri): Pair<String, Long> {
+        var name = "file"
+        var size = 0L
+        runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (ni >= 0) name = c.getString(ni) ?: name
+                    val si = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                }
+            }
+        }
+        return name to size
+    }
 
     override fun requestSetProtection(on: Boolean) {
         if (on) {
@@ -219,7 +282,7 @@ class MainActivity : AppCompatActivity(), Nav {
         val active = when (screen) {
             is Screen.Dashboard -> 0
             is Screen.Apps, is Screen.Detail -> 1
-            is Screen.Scan, is Screen.Apk, is Screen.Storage -> 2
+            is Screen.Scan, is Screen.Apk, is Screen.Storage, is Screen.VtScan -> 2
             is Screen.Protection -> 3
             else -> -1
         }

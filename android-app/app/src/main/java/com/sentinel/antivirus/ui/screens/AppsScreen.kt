@@ -9,6 +9,8 @@ import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.data.AppInfo
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
+import com.sentinel.antivirus.data.VtCache
+import com.sentinel.antivirus.network.VtResult
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
@@ -16,7 +18,8 @@ import com.sentinel.antivirus.ui.Screen
 private fun Ui.appChips(a: AppInfo): List<TextView> {
     val chips = mutableListOf<TextView>()
     if (a.perms.contains("Accessibility")) chips.add(chip("Accessibility", alpha(AM, 0.16f), AM))
-    if (a.vt.m > 0) chips.add(chip("VT ${a.vt.m}", alpha(RD, 0.16f), RD))
+    val vt = VtCache.results[a.pkg] as? VtResult.Report
+    if (vt != null && vt.malicious > 0) chips.add(chip("VT ${vt.malicious}", alpha(RD, 0.16f), RD))
     if (a.installer == "Unknown source") chips.add(chip("Sideloaded", alpha(PU, 0.16f), PU))
     if (chips.isEmpty()) chips.add(chip(a.installer, alpha(GR, 0.12f), GR))
     return chips.take(3)

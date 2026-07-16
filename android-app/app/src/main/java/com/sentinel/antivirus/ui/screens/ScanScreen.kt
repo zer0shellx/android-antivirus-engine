@@ -126,6 +126,7 @@ fun scanScreen(ui: Ui, nav: Nav): View = with(ui) {
         return cardRow
     }
 
+    root.add(scannerCard(R.drawable.ic_nav_shield, GR, alpha(GR, 0.12f), "VirusTotal scan", "Hash installed apps & check 70+ engines") { nav.go(Screen.VtScan) }, MP, WC, bottom = dp(10))
     root.add(scannerCard(R.drawable.ic_apk_box, PU, alpha(PU, 0.14f), "APK scanner", "Pick an .apk to analyze before install") { nav.go(Screen.Apk) }, MP, WC, bottom = dp(10))
     root.add(scannerCard(R.drawable.ic_storage, CY, alpha(CY, 0.12f), "Storage scanner", "Find hidden APK, DEX & archive files") { nav.go(Screen.Storage) }, MP, WC)
 

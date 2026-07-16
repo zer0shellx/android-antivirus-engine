@@ -84,4 +84,5 @@ fun buildScreen(ui: Ui, nav: Nav, screen: Screen): View = when (screen) {
     is Screen.Storage -> storageScreen(ui, nav)
     is Screen.Protection -> protectionScreen(ui, nav)
     is Screen.Lock -> lockScreen(ui, nav, screen.mode)
+    is Screen.VtScan -> vtScanScreen(ui, nav)
 }
