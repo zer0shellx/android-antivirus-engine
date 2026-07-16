@@ -76,7 +76,6 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   defaults to `trojan`/`high` when it cannot read a family from the feed, and ~48% of rows are
   unnamed. The hash match is exact; the label is a guess.
 - Backend uses SQLite for local demo use; D3 specifies PostgreSQL/MongoDB.
-- Dashboard is server-rendered HTML rather than a React/Vue SPA (D6).
 - No NDK component (D2 specifies "Kotlin/Java + NDK").
 - D7's benchmarking report has a documented method (`docs/benchmarking.md`) but **no measurements**.
   The PDF's targets — sub-2% battery drain, sub-100MB idle memory — are unverified. Filling in the
@@ -117,7 +116,11 @@ Core MVP scope, still open:
   throughput can be captured on an emulator; **battery cannot** (emulator battery stats are
   synthetic) and needs a physical device.
 
-Deliverable-format gaps: PostgreSQL (D3), React/Vue dashboard (D6), NDK component (D2).
+Deliverable-format gaps: PostgreSQL (D3), NDK component (D2).
+
+D6 (Admin Dashboard) is complete: `dashboard/` is a React 19 + TypeScript console reading the
+backend's REST API — devices, detection log, severity/category breakdown, search, filters and
+auto-refresh. The server-rendered `/dashboard` page remains as a dependency-free fallback.
 
 D8 (Operational Deployment Guide) is complete: `docs/deployment.md` covers installation,
 configuration, update policies, key rotation, verification and hardening.

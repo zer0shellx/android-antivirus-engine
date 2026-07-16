@@ -8,3 +8,7 @@ signatures/full.zip
 # would let anyone forge signature bundles for every deployed device. The
 # public half (android-app/.../assets/signing_key.pub) is meant to be committed.
 backend/signing_key.pem
+
+# React dashboard (D6) build output and dependencies.
+dashboard/node_modules/
+dashboard/dist/

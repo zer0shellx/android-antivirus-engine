@@ -11,6 +11,7 @@ from app.domain.models import (
     Detection,
     DetectionRecord,
     DeviceStatus,
+    FleetStats,
     Signature,
     SignatureBundle,
     SignatureDelta,
@@ -109,6 +110,40 @@ class SQLiteStore:
                     )
                     for row in rows
                 ],
+            )
+
+    def get_stats(self) -> FleetStats:
+        """Counts for the dashboard, computed in SQL.
+
+        Exists so the dashboard can show the signature version and count
+        without `GET /signatures` — that returns the whole 2.5 MB bundle, and
+        downloading it to read one integer would be absurd.
+        """
+        with self._connect() as conn:
+            version_row = conn.execute("SELECT version FROM bundle_meta WHERE id = 1").fetchone()
+            return FleetStats(
+                signature_version=version_row["version"] if version_row else 0,
+                signature_count=conn.execute("SELECT COUNT(*) c FROM signatures").fetchone()["c"],
+                device_count=conn.execute(
+                    "SELECT COUNT(DISTINCT device_id) c FROM detections"
+                ).fetchone()["c"],
+                detection_count=conn.execute("SELECT COUNT(*) c FROM detections").fetchone()["c"],
+                quarantined_count=conn.execute(
+                    "SELECT COUNT(*) c FROM detections WHERE verdict = 'quarantined'"
+                ).fetchone()["c"],
+                by_severity={
+                    r["severity"]: r["c"]
+                    for r in conn.execute(
+                        "SELECT severity, COUNT(*) c FROM detections GROUP BY severity"
+                    ).fetchall()
+                },
+                by_category={
+                    r["category"]: r["c"]
+                    for r in conn.execute(
+                        "SELECT category, COUNT(*) c FROM detections GROUP BY category "
+                        "ORDER BY c DESC LIMIT 8"
+                    ).fetchall()
+                },
             )
 
     def get_delta(self, since: int) -> SignatureDelta:

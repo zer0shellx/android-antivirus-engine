@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
@@ -29,6 +30,11 @@ SIGNING_KEY = Path(os.getenv("AVENGINE_SIGNING_KEY", BASE_DIR / "signing_key.pem
 DB_PATH = Path(os.getenv("AVENGINE_DB_PATH", BASE_DIR / "avengine.db"))
 SIGNATURES_JSON = Path(os.getenv("AVENGINE_SIGNATURES", BASE_DIR / "signatures.json"))
 
+# Vite's dev server. Production must set AVENGINE_CORS_ORIGINS to the real
+# dashboard origin -- these defaults are useless to an attacker but also
+# useless in production, which is the safe way round.
+DEV_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
 log = logging.getLogger(__name__)
 
 
@@ -39,6 +45,20 @@ def create_app() -> FastAPI:
     signer = _load_signer()
 
     api = FastAPI(title="AVEngine Prototype Backend")
+
+    # The React dashboard runs on its own origin during development (Vite on
+    # :5173), so the browser blocks its fetches without this. Origins are read
+    # from AVENGINE_CORS_ORIGINS and default to the local dev server only --
+    # never "*", which would let any page on the internet read this fleet's
+    # detection log straight out of an operator's browser.
+    origins = [o.strip() for o in os.getenv("AVENGINE_CORS_ORIGINS", DEV_ORIGINS).split(",") if o.strip()]
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["X-API-Key", "Content-Type"],
+    )
 
     @api.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -56,6 +76,15 @@ def create_app() -> FastAPI:
     @api.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @api.get("/stats")
+    def get_stats() -> dict:
+        """Aggregate counts for the dashboard.
+
+        Separate from `GET /signatures` on purpose: that returns the whole
+        2.5 MB bundle, and the dashboard only needs the version and a count.
+        """
+        return _asdict(telemetry_service.stats())
 
     def _signed(payload: dict) -> Response:
         # Serve pre-serialized bytes and sign those exact bytes: the device

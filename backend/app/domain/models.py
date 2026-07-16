@@ -67,3 +67,20 @@ class DeviceStatus:
     last_seen_at: datetime
     last_verdict: Verdict
     last_threat: str
+
+
+@dataclass(frozen=True)
+class FleetStats:
+    """Aggregate counts for the operator dashboard.
+
+    Deliberately not derived from the signature bundle: reading a version
+    number should not cost a 2.5 MB download.
+    """
+
+    signature_version: int
+    signature_count: int
+    device_count: int
+    detection_count: int
+    quarantined_count: int
+    by_severity: dict[str, int]
+    by_category: dict[str, int]

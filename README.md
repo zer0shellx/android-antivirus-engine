@@ -61,6 +61,7 @@ project could have.
 - Detection telemetry with hashes and metadata only, never file contents.
 - FastAPI backend for signatures, telemetry, device status, and dashboard.
 - Clean Architecture on the backend (domain / application / infrastructure / presentation).
+- React admin console (`dashboard/`): devices, detection log, severity breakdown, search and filters.
 - SQLite local storage for prototype use.
 - YAML + imported-feed signature sources with JSON bundle generation.
 
@@ -68,7 +69,8 @@ project could have.
 
 ```text
 android-app/   Android Kotlin app (com.sentinel.antivirus)
-backend/       FastAPI backend, SQLite storage, HTML dashboard, bundle signing
+dashboard/     React admin console (D6)
+backend/       FastAPI backend, SQLite storage, bundle signing
 docs/          Architecture, threat model, setup, benchmarking, MVP status
 signatures/    Signature sources, bundle generator, signing keygen, MalwareBazaar importer
 ```
@@ -101,6 +103,7 @@ Related docs:
 - [Clean Architecture notes](docs/clean-architecture.md) — layering, and why the Android side isn't
 - [Setup](docs/setup.md) — the short path: clone to a live detection in ten minutes
 - [Deployment Guide](docs/deployment.md) — D8 deliverable: install, configure, update policies, hardening
+- [Dashboard](dashboard/README.md) — D6 deliverable: the React console
 - [Benchmarking (D7)](docs/benchmarking.md) — method written, **results table empty**
 - [Demo Results](docs/demo-results.md)
 - [MVP Status](docs/mvp-status.md)
@@ -224,8 +227,7 @@ The MVP scorecard is at the [top](#status-against-the-briefs-mvp-scope). What is
   results table is empty, so the targets (sub-2% battery, sub-100MB idle) are **unverified**.
   Battery in particular needs a physical device — emulator battery stats are synthetic.
 
-**Deliverable formats not met:** PostgreSQL/MongoDB (D3 — SQLite today) · React/Vue dashboard
-(D6 — server-rendered HTML) · NDK (D2 — no native code).
+**Deliverable formats not met:** PostgreSQL/MongoDB (D3 — SQLite today) · NDK (D2 — no native code).
 
 **Known accuracy issues:**
 

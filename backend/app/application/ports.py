@@ -6,6 +6,7 @@ from app.domain.models import (
     Detection,
     DetectionRecord,
     DeviceStatus,
+    FleetStats,
     SignatureBundle,
     SignatureDelta,
 )
@@ -31,3 +32,6 @@ class DetectionRepository(Protocol):
 
     def device_statuses(self, limit: int) -> list[DeviceStatus]:
         """Return per-device telemetry status rows."""
+
+    def get_stats(self) -> FleetStats:
+        """Return aggregate counts for the dashboard."""

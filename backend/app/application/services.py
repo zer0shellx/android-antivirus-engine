@@ -5,6 +5,7 @@ from app.domain.models import (
     Detection,
     DetectionRecord,
     DeviceStatus,
+    FleetStats,
     SignatureBundle,
     SignatureDelta,
 )
@@ -39,6 +40,9 @@ class TelemetryService:
         if limit < 1 or limit > 500:
             raise ValueError("limit must be between 1 and 500")
         return self._repository.recent(limit=limit)
+
+    def stats(self) -> FleetStats:
+        return self._repository.get_stats()
 
     def device_statuses(self, limit: int = 100) -> list[DeviceStatus]:
         if limit < 1 or limit > 500:
