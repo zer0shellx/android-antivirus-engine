@@ -8,7 +8,7 @@ reported to a FastAPI backend with a dashboard.
 
 The detection is real, not simulated — real `PackageManager` enumeration, real MD5/SHA-256
 hashing, real MalwareBazaar hashes, and an EICAR test file that detects end to end. It is **not
-production-ready**: transport is plain HTTP and there is no dashboard auth. See
+production-ready**: the dashboard has no login and telemetry auth is opt-in. See
 [Security Notes](#security-notes).
 
 This project implements **Project 4: Android Antivirus Engine — Real-Time Threat Detection &
@@ -99,7 +99,8 @@ Related docs:
 - [Architecture & Threat Model](docs/architecture-and-threat-model.md) — D1 deliverable: trust boundaries, STRIDE, gaps
 - [Architecture (short version)](docs/architecture.md)
 - [Clean Architecture notes](docs/clean-architecture.md) — layering, and why the Android side isn't
-- [Setup](docs/setup.md) — step-by-step from clone to a live detection
+- [Setup](docs/setup.md) — the short path: clone to a live detection in ten minutes
+- [Deployment Guide](docs/deployment.md) — D8 deliverable: install, configure, update policies, hardening
 - [Benchmarking (D7)](docs/benchmarking.md) — method written, **results table empty**
 - [Demo Results](docs/demo-results.md)
 - [MVP Status](docs/mvp-status.md)
@@ -150,14 +151,17 @@ The emulator reaches the host backend at `http://10.0.2.2:8000` — this is alre
 default, so no code change is needed.
 
 For a **physical device**, set the URL in the app: **Settings** (shield icon, top-right of the
-dashboard) → **Backend URL** → your PC's LAN IP, e.g. `http://192.168.1.20:8000` → Save. It is a
-runtime setting stored in SharedPreferences; there is no base URL constant to edit in source.
+dashboard) → **Backend URL**. It is a runtime setting; there is no base URL constant to edit in
+source.
 
-Then run the backend bound to your LAN:
+Note that **`http://` to a LAN IP will not work** — cleartext is blocked to anything but loopback, and
+Settings tells you so when you save it. Either serve TLS, or tunnel to loopback:
 
 ```powershell
-uvicorn main:app --host 0.0.0.0 --port 8000
+adb reverse tcp:8000 tcp:8000     # then use http://localhost:8000
 ```
+
+See [docs/deployment.md](docs/deployment.md#36-point-devices-at-the-backend) for both routes.
 
 ## Signature Bundles
 

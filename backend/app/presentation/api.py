@@ -20,16 +20,20 @@ from app.presentation.schemas import DetectionIn, TelemetryAck
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+# Every path is overridable. The defaults are the repo layout, which is right
+# for a laptop and wrong for a deployment: a container wants its database on a
+# mounted volume, and its signing key injected as a secret rather than sitting
+# in the working directory. See docs/deployment.md.
 SIGNING_KEY = Path(os.getenv("AVENGINE_SIGNING_KEY", BASE_DIR / "signing_key.pem"))
+DB_PATH = Path(os.getenv("AVENGINE_DB_PATH", BASE_DIR / "avengine.db"))
+SIGNATURES_JSON = Path(os.getenv("AVENGINE_SIGNATURES", BASE_DIR / "signatures.json"))
 
 log = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
-    store = SQLiteStore(
-        db_path=BASE_DIR / "avengine.db",
-        signatures_json=BASE_DIR / "signatures.json",
-    )
+    store = SQLiteStore(db_path=DB_PATH, signatures_json=SIGNATURES_JSON)
     signature_service = SignatureService(store)
     telemetry_service = TelemetryService(store)
     signer = _load_signer()

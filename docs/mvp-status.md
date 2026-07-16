@@ -119,6 +119,9 @@ Core MVP scope, still open:
 
 Deliverable-format gaps: PostgreSQL (D3), React/Vue dashboard (D6), NDK component (D2).
 
+D8 (Operational Deployment Guide) is complete: `docs/deployment.md` covers installation,
+configuration, update policies, key rotation, verification and hardening.
+
 Stretch goals (all unstarted, as expected):
 
 - Behavioral heuristics beyond permissions; on-device ML (TFLite) zero-day model.
