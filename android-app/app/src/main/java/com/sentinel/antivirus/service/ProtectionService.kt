@@ -97,10 +97,10 @@ class ProtectionService : Service() {
             // Only install monitoring runs continuously. Permission and
             // behavior analysis happen during an on-demand scan, so claiming
             // them here would overstate what is actually running.
-            .setContentText("Checking every new app you install")
+            .setContentText("Scanning every new app you install")
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText("Sentinel hashes each newly installed app and checks it against the signature database. Run a scan to also review permissions and foreground services.")
+                    .bigText("Sentinel scans each newly installed app — signature, code and permissions — and tells you whether it's safe.")
             )
             .setOngoing(true)
             .setShowWhen(false)

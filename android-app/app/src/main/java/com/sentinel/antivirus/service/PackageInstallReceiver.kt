@@ -6,9 +6,11 @@ import android.content.Intent
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.data.Backend
 import com.sentinel.antivirus.data.Hashing
+import com.sentinel.antivirus.data.InstallScanner
 import com.sentinel.antivirus.data.ProtectionEvent
 import com.sentinel.antivirus.data.ProtectionLog
 import com.sentinel.antivirus.data.SignatureDb
+import com.sentinel.antivirus.data.deep.Verdict
 import java.io.File
 
 /**
@@ -78,27 +80,46 @@ class PackageInstallReceiver : BroadcastReceiver() {
         }
 
         val match = SignatureDb.match(hashes.md5, hashes.sha256)
-        if (match != null) {
-            // Not "blocked": PACKAGE_ADDED fires *after* the install completes,
-            // and a user-space app cannot stop it. The app is on the device and
-            // able to run. Saying otherwise would tell the user they are safe
-            // when they are not.
-            ProtectionLog.record(
-                ProtectionEvent(
-                    "Threat detected: $name",
-                    "Matched signature ${match.name} (${match.category}) · installed — remove it now",
-                    true,
-                    System.currentTimeMillis()
-                ),
+
+        // Full verdict, not just a hash lookup: signature + deep code analysis +
+        // device evidence (installer, exported components) fused into one answer,
+        // so a normal install gets a real "clean" rather than only "no match".
+        // Not "blocked": PACKAGE_ADDED fires after the install completes and a
+        // user-space app cannot stop it — the app is on the device and able to
+        // run, so we report what it is and tell the user to act.
+        val verdict = InstallScanner.assess(context, pkg, sourceDir, match)
+        val now = System.currentTimeMillis()
+
+        when (verdict.verdict) {
+            Verdict.MALICIOUS -> {
+                ProtectionLog.record(
+                    ProtectionEvent(
+                        "Threat detected: $name",
+                        "Matched signature ${match?.name} (${match?.category}) · installed — remove it now",
+                        true, now
+                    ),
+                    threat = true
+                )
+                match?.let { Backend.reportDetection(hashes.sha256, hashes.md5, pkg, it, verdict = "flagged") }
+            }
+            Verdict.HIGH_RISK -> ProtectionLog.record(
+                ProtectionEvent("High-risk app installed: $name", verdict.reasons.firstOrNull() ?: "Multiple risk indicators · review it", true, now),
                 threat = true
             )
-            ThreatNotifier.notifyThreat(context, name, match.name)
-            Backend.reportDetection(hashes.sha256, hashes.md5, pkg, match, verdict = "flagged")
-        } else {
-            ProtectionLog.record(
-                ProtectionEvent("Analyzed: $name", "Signature database · no match · clean", false, System.currentTimeMillis()),
+            Verdict.SUSPICIOUS -> ProtectionLog.record(
+                ProtectionEvent("Suspicious app installed: $name", verdict.reasons.firstOrNull() ?: "Some risky traits · review it", false, now),
+                threat = false
+            )
+            Verdict.CLEAN -> ProtectionLog.record(
+                ProtectionEvent("Scanned: $name", "No threats found · signature + code checks passed", false, now),
+                threat = false
+            )
+            Verdict.UNKNOWN -> ProtectionLog.record(
+                ProtectionEvent("Could not scan: $name", "This app was NOT checked — treat with caution", true, now),
                 threat = false
             )
         }
+
+        ThreatNotifier.notifyInstallResult(context, name, verdict)
     }
 }

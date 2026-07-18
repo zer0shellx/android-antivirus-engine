@@ -34,7 +34,7 @@ fun Ui.appRow(a: AppInfo, tap: () -> Unit): LinearLayout {
         onTap(tap)
     }
     rowV.pad(13, 12, 13, 12)
-    rowV.addView(appIcon(a.letter, a.iconBg.toInt(), 46, 13, 19))
+    rowV.addView(appLogo(a.pkg, a.letter, a.iconBg.toInt(), 46, 13, 19))
 
     val mid = col()
     mid.addView(text(a.name, 15, sg(600), TEXT).apply {

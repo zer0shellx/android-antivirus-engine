@@ -12,7 +12,6 @@ import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
-private data class PermQuick(val name: String, val color: Int)
 private data class ActivityItem(val title: String, val time: String, val color: Int, val tag: String)
 
 fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
@@ -22,7 +21,7 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     val fgCount = RiskEngine.foregroundApps(comp).size
     val sigCount = RiskEngine.matchedApps(comp).size
     val health = RiskEngine.healthScore(comp)
-    val counts = RiskEngine.permCounts(comp).toMap()
+    val needsReview = comp.count { it.score in 30 until RiskEngine.threshold }
 
     val root = col()
     root.pad(18, 14, 18, 90)
@@ -44,21 +43,36 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     header.add(settingsBtn, dp(40), dp(40))
     root.add(header, MP, WC, top = dp(6), bottom = dp(18))
 
-    // ---- hero ----
+    // ---- hero (colour + copy reflect the real device state) ----
+    val heroColor = when {
+        comp.isEmpty() -> CY
+        highRisk > 0 -> RD
+        needsReview > 0 -> AM
+        else -> GR
+    }
+    val heroTitle = when {
+        comp.isEmpty() -> "Scanning device…"
+        highRisk > 0 -> "$highRisk threat${if (highRisk == 1) "" else "s"} need attention"
+        needsReview > 0 -> "$needsReview app${if (needsReview == 1) "" else "s"} to review"
+        else -> "Device is protected"
+    }
+    val heroSub = when {
+        comp.isEmpty() -> "Reading your installed apps…"
+        highRisk > 0 -> "Behavior engine flagged high-risk apps. Review and remove them."
+        needsReview > 0 -> "Some apps request sensitive permissions. Check what they can access."
+        else -> "No high-risk apps among ${comp.size} installed."
+    }
     val hero = col().apply {
-        background = radialCard(RD, 0.13f, 22, alpha(RD, 0.27f))
+        background = radialCard(heroColor, 0.13f, 22, alpha(heroColor, 0.27f))
     }
     hero.pad(22, 22, 22, 22)
     val heroRow = row()
-    heroRow.addView(ring(88, 8, health.toFloat(), RD, health.toString(), 26, "HEALTH", 9))
+    heroRow.addView(ring(88, 8, health.toFloat(), heroColor, health.toString(), 26, "HEALTH", 9))
     val heroText = col()
-    heroText.addView(text(if (highRisk > 0) "$highRisk threats need attention" else "Device is protected", 17, sg(600), TEXT))
+    heroText.addView(text(heroTitle, 17, sg(600), TEXT))
     heroText.addView(
-        text(
-            if (highRisk > 0) "Behavior engine flagged high-risk apps. Review and remove them."
-            else "No malicious behavior detected in the last scan.",
-            13, roboto(400), MUTED, lineHeightMul = 1.4f
-        ).apply { (layoutParams as? LinearLayout.LayoutParams) }, LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(4) }
+        text(heroSub, 13, roboto(400), MUTED, lineHeightMul = 1.4f),
+        LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(4) }
     )
     heroRow.add(heroText, 0, WC, weight = 1f, left = dp(18))
     hero.addView(heroRow, LinearLayout.LayoutParams(MP, WC))
@@ -128,11 +142,17 @@ fun dashboardScreen(ui: Ui, nav: Nav): View = with(ui) {
     permHeader.addView(text("View all ›", 12, roboto(500), CY))
     permCard.addView(permHeader, LinearLayout.LayoutParams(MP, WC))
     val permRow = row().apply { gravity = Gravity.CENTER }
-    listOf(PermQuick("Location", RD), PermQuick("Camera", RD), PermQuick("Accessibility", AM)).forEach { pq ->
-        val item = col().apply { gravity = Gravity.CENTER }
-        item.addView(text((counts[pq.name] ?: 0).toString(), 20, sg(700), pq.color).apply { gravity = Gravity.CENTER })
-        item.addView(text(pq.name, 11, roboto(400), MUTED).apply { gravity = Gravity.CENTER; (layoutParams as? LinearLayout.LayoutParams) }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
-        permRow.add(item, 0, WC, weight = 1f)
+    // The three permissions most requested across installed apps — computed, not fixed.
+    val topPerms = RiskEngine.permCounts(comp).take(3)
+    if (topPerms.isEmpty()) {
+        permRow.add(text("No permission data yet", 12, roboto(400), MUTED).apply { gravity = Gravity.CENTER }, 0, WC, weight = 1f)
+    } else {
+        topPerms.forEach { (name, cnt) ->
+            val item = col().apply { gravity = Gravity.CENTER }
+            item.addView(text(cnt.toString(), 20, sg(700), RiskEngine.permColor(name)).apply { gravity = Gravity.CENTER })
+            item.addView(text(name, 11, roboto(400), MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
+            permRow.add(item, 0, WC, weight = 1f)
+        }
     }
     permCard.add(permRow, MP, WC, top = dp(14))
     root.add(permCard, MP, WC, top = dp(14))

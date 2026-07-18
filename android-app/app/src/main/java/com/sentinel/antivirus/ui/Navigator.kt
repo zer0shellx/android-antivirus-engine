@@ -6,6 +6,10 @@ sealed class Screen {
     data class Apps(val filter: String = "all") : Screen()
     data class Detail(val appId: String, val tab: String = "overview") : Screen()
     data object Permissions : Screen()
+
+    /** Apps that request one specific permission (drill-down from the analyzer). */
+    data class PermissionApps(val perm: String) : Screen()
+
     data object Accessibility : Screen()
     data object Foreground : Screen()
     data object Scan : Screen()

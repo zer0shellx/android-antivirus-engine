@@ -66,6 +66,7 @@ object SampleData {
         },
         Weight("Unknown / sideloaded installer", 12) { it.installer == "Unknown source" },
         Weight("Suspicious exported components", 8) { it.services.any { s -> s.exported } },
+        Weight("Unusual foreground service usage", 15) { ServiceAnalyzer.isSuspicious(it) },
         Weight("Signature database match", 30) { it.sig != null }
     )
 

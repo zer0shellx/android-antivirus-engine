@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
+import com.sentinel.antivirus.data.deep.ScanVerdict
+import com.sentinel.antivirus.data.deep.Verdict
 
 /**
  * Raises threat notifications, from wherever a detection happens — a new
@@ -22,6 +24,52 @@ import com.sentinel.antivirus.R
 object ThreatNotifier {
 
     private const val CHANNEL_ID = "sentinel_threats"
+    private const val RESULT_CHANNEL_ID = "sentinel_scan_results"
+
+    /**
+     * The verdict for a freshly installed app — shown for EVERY install so the
+     * user always gets an answer, not just when something is wrong. Threats go
+     * to the high-priority channel; clean/suspicious results to a quiet one so a
+     * safe install doesn't buzz the phone.
+     */
+    fun notifyInstallResult(context: Context, appName: String, verdict: ScanVerdict) {
+        val reason = verdict.reasons.firstOrNull()
+        when (verdict.verdict) {
+            Verdict.MALICIOUS ->
+                notifyThreat(context, appName, verdict.signature?.name ?: "a known threat", "Detected right after install.")
+            Verdict.HIGH_RISK ->
+                result(context, appName, "High-risk app installed", reason ?: "Multiple risk indicators in its code.", threat = true)
+            Verdict.SUSPICIOUS ->
+                result(context, appName, "Suspicious app installed", reason ?: "Some risky traits — review it.", threat = false)
+            Verdict.CLEAN ->
+                result(context, appName, "Scanned — no threats found", "No signature match and no risky behaviour.", threat = false)
+            Verdict.UNKNOWN ->
+                result(context, appName, "Could not scan", "This app was NOT checked — treat with caution.", threat = false)
+        }
+    }
+
+    private fun result(context: Context, appName: String, title: String, text: String, threat: Boolean) {
+        val channel = if (threat) { ensureChannel(context); CHANNEL_ID } else { ensureResultChannel(context); RESULT_CHANNEL_ID }
+        val notification = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle("$title: $appName")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(if (threat) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+        post(context, appName.hashCode(), notification)
+    }
+
+    private fun ensureResultChannel(context: Context) {
+        val channel = NotificationChannel(
+            RESULT_CHANNEL_ID,
+            "Scan results",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "Result of scanning newly installed apps" }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
 
     /** One detected app. [reason] says why we are only telling them now. */
     fun notifyThreat(context: Context, appName: String, signature: String, reason: String? = null) {

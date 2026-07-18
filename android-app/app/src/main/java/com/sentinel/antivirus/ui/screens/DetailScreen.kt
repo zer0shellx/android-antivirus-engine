@@ -10,6 +10,7 @@ import com.sentinel.antivirus.data.AppInfo
 import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
 import com.sentinel.antivirus.data.ScanState
+import com.sentinel.antivirus.data.ServiceAnalyzer
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
@@ -19,6 +20,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     val app = comp.find { it.id == appId } ?: comp.first()
     val riskColor = RiskEngine.riskColor(app.score)
     val pillText = 0xFF07121A.toInt()
+    val sig = app.sig
 
     val root = col()
     root.pad(0, 0, 0, 90)
@@ -33,7 +35,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     // ---- identity ----
     val ident = row()
     ident.pad(18, 8, 18, 0)
-    ident.addView(appIcon(app.letter, app.iconBg.toInt(), 58, 16, 24))
+    ident.addView(appLogo(app.pkg, app.letter, app.iconBg.toInt(), 58, 16, 24))
     val idCol = col()
     idCol.addView(text(app.name, 20, sg(700), TEXT))
     idCol.addView(text(app.pkg, 12, jb(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
@@ -50,8 +52,15 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
         background = rounded(riskColor, 8)
         setPadding(dp(11), dp(4), dp(11), dp(4))
     })
+    // Reasons come from the indicators that actually fired for this app — no
+    // claiming "known malicious patterns" for an app that only over-asks.
     val verdict = when {
-        app.score >= RiskEngine.threshold -> "Requests high-privilege permissions inconsistent with its category and matches known malicious patterns. Recommend uninstall."
+        sig != null -> "Its file hash matches a known threat signature (${sig.name}). Recommend uninstall."
+        app.score >= RiskEngine.threshold -> {
+            val reasons = SampleData.WEIGHTS.filter { it.test(app) }.map { it.label.lowercase() }
+            if (reasons.isEmpty()) "Requests high-privilege permissions unusual for its category. Review and consider removing."
+            else "Flagged for ${reasons.take(2).joinToString(" and ")}. Review and consider removing."
+        }
         app.score >= 30 -> "Some sensitive permissions detected. Review what this app can access."
         else -> "Behaves within expected bounds for its category."
     }
@@ -121,7 +130,9 @@ private fun detailOverview(ui: Ui, app: AppInfo, content: LinearLayout) = with(u
         MetaItem("Package type", if (app.system) "System app" else "User app", TEXT),
         MetaItem("Installer", app.installer, if (app.installer == "Unknown source") RD else TEXT),
         MetaItem("Installed", app.installed, TEXT),
+        MetaItem("Updated", app.updated, TEXT),
         MetaItem("Target SDK", "API ${app.target}", if (app.target < 29) AM else TEXT),
+        MetaItem("Min SDK", "API ${app.min}", TEXT),
         MetaItem("Size", app.size, TEXT)
     )
     var i = 0
@@ -163,24 +174,24 @@ private fun detailServices(ui: Ui, app: AppInfo, content: LinearLayout) = with(u
         content.addView(text("No declared services.", 13, roboto(400), MUTED))
         return@with
     }
-    app.services.forEachIndexed { i, s ->
-        val card = col().apply { background = rounded(CARD_ALT, 14, if (s.flag) alpha(RD, 0.28f) else BORDER_FAINT, 1) }
+    val findings = ServiceAnalyzer.analyze(app)
+    findings.forEachIndexed { i, f ->
+        val color = RiskEngine.severityColor(f.severity)
+        val clean = f.severity == "clean"
+        val card = col().apply { background = rounded(CARD_ALT, 14, if (clean) BORDER_FAINT else alpha(color, 0.28f), 1) }
         card.pad(14, 14, 14, 14)
         val top = row()
-        top.add(text(s.name, 13, jb(500), TEXT), weight = 1f)
-        val exported = s.exported
-        top.addView(text(if (exported) "exported" else "not exported", 10, roboto(500), if (exported) RD else GR, upper = false).apply {
-            background = rounded(if (exported) alpha(RD, 0.16f) else alpha(GR, 0.12f), 6); setPadding(dp(8), dp(2), dp(8), dp(2))
+        top.add(text(f.serviceName, 13, jb(500), TEXT), weight = 1f)
+        top.addView(text(if (f.exported) "exported" else "internal", 10, roboto(500), if (f.exported) AM else GR, upper = false).apply {
+            background = rounded(alpha(if (f.exported) AM else GR, 0.14f), 6); setPadding(dp(8), dp(2), dp(8), dp(2))
         })
         card.addView(top, LinearLayout.LayoutParams(MP, WC))
-        card.add(labeled("Type · ", s.type, SUBTLE), MP, WC, top = dp(6))
-        val permColor = if (s.perms.any { SampleData.DANGEROUS.contains(it) || SampleData.SPECIAL.contains(it) }) RD else SUBTLE
-        card.add(labeled("Requires · ", s.perms.joinToString(" + "), permColor), MP, WC, top = dp(3))
-        if (s.flag) {
-            card.add(text("⚠ Unusual combination for this app category", 11, roboto(500), RD).apply {
-                background = rounded(alpha(RD, 0.10f), 8); setPadding(dp(10), dp(8), dp(10), dp(8))
-            }, MP, WC, top = dp(9))
-        }
+        card.add(labeled("Type · ", f.type, SUBTLE), MP, WC, top = dp(6))
+        val permColor = if (f.requires.any { SampleData.DANGEROUS.contains(it) || SampleData.SPECIAL.contains(it) }) RD else SUBTLE
+        card.add(labeled("Requires · ", if (f.requires.isEmpty()) "no permission" else f.requires.joinToString(" + "), permColor), MP, WC, top = dp(3))
+        card.add(text((if (clean) "✓ " else "⚠ ") + f.reason, 11, roboto(500), color, lineHeightMul = 1.35f).apply {
+            background = rounded(alpha(color, 0.10f), 8); setPadding(dp(10), dp(8), dp(10), dp(8))
+        }, MP, WC, top = dp(9))
         content.add(card, MP, WC, top = if (i == 0) 0 else dp(10))
     }
 }
