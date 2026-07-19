@@ -78,21 +78,31 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   appear in the file, an API call proves the code calls it. Demonstrated on a
   pair of synthetic DEX files where the string rule produces both a false
   positive and a miss, while the structural rule is correct on both.
-- **11 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
+- **Structured IOC extraction** (`deep/IocExtractor.kt`): URLs, domains,
+  routable IPv4 addresses, Android file paths and Bitcoin/Ethereum/Monero wallet
+  addresses, deduplicated and validated. Validation is the substance, not the
+  regex: an APK's string table is mostly class names and resource paths, and a
+  naive pattern reports all of them. Measured on a realistic table, validation
+  removed **88% of a naive extractor's output** (26 "domains" to 3) while keeping
+  every real indicator. Version strings are separated from addresses by context,
+  so `okhttp/3.12.0` is not reported as C2 infrastructure.
+- **17 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
   `cert_expired`, `cert_weak_signature`, `cert_key_bits_below`,
-  `cert_validity_days_below`, `signer_changed`), taking the rule set to 27.
+  `cert_validity_days_below`, `signer_changed`, `ioc_domains_any`, `ioc_ips_min`,
+  `ioc_suspicious_tld_min`, `ioc_cleartext_urls_min`, `ioc_crypto_address`),
+  taking the rule set to 33.
 
 Still open in static analysis: instruction-level decoding and call graphs,
 taint tracking from sources to sinks, full component/intent-filter analysis,
-structured IOC extraction, ELF parsing of native libraries, obfuscation and
-packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
+IOC reputation lookup (extraction is done; scoring against a feed is not),
+ELF parsing of native libraries, obfuscation and packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
 synced heuristic updates, and accuracy validation against clean and malicious
 corpora.
 
 ### Config & quality
 - Settings screen: backend URL (needed for physical devices), risk threshold,
   device ID, quarantine vault, sync status.
-- 79 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
+- 100 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
   string and structural parsing, certificate and signer rules, rule fusion, verdicts, and result
   policy. 20 backend tests pass.
 - `signatures/import_bazaar.py` imported 13,325 real malware hashes from

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
@@ -361,6 +361,66 @@
         "Landroid/accessibilityservice/AccessibilityService;->dispatchGesture",
         "Landroid/view/accessibility/AccessibilityNodeInfo;->getText"
       ]
+    },
+    {
+      "id": "HARDCODED_IP_ENDPOINTS",
+      "name": "Talks to hardcoded IP addresses",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 25,
+      "description": "Embeds routable IP literals rather than domain names. Real services use DNS so they can move hosts; hardcoded IPs are typical of command-and-control infrastructure that has no domain to lose. Private and loopback ranges are excluded, so this is not counting a developer's test server.\n",
+      "ioc_ips_min": 1
+    },
+    {
+      "id": "THROWAWAY_TLD_ENDPOINTS",
+      "name": "Contacts domains on throwaway TLDs",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 25,
+      "description": "References domains registered under free or near-free TLDs (.tk, .ml, .ga, .xyz and similar), which dominate disposable C2 infrastructure. Legitimate sites use them too, so this is meant to compound with other evidence rather than stand alone.\n",
+      "ioc_suspicious_tld_min": 1
+    },
+    {
+      "id": "CRYPTO_WALLET_EMBEDDED",
+      "name": "Embeds a cryptocurrency wallet address",
+      "category": "trojan",
+      "severity": "high",
+      "score": 35,
+      "description": "Contains a Bitcoin, Ethereum or Monero address. Outside a wallet or payments app there are two common reasons: a ransom note demanding payment, or a clipper that swaps the user's copied address for the attacker's.\n",
+      "ioc_crypto_address": true
+    },
+    {
+      "id": "SIDELOADED_WITH_IP_C2",
+      "name": "Sideloaded app using hardcoded IP endpoints",
+      "category": "trojan",
+      "severity": "high",
+      "score": 35,
+      "description": "Installed from outside a store and talking to raw IP addresses. Neither is conclusive alone, but together there is no review step and no DNS record -- the two things that normally make an app's network destination accountable.\n",
+      "installer_unknown": true,
+      "ioc_ips_min": 1
+    },
+    {
+      "id": "NETWORK_EXFIL_TO_THROWAWAY_DOMAIN",
+      "name": "Reads private data and contacts a throwaway domain",
+      "category": "spyware",
+      "severity": "high",
+      "score": 40,
+      "description": "Holds a permission over personal data (SMS, contacts or location) and references a domain on a disposable TLD. That pairing is the shape of exfiltration: sensitive data on one side, infrastructure nobody can trace on the other.\n",
+      "permissions_any": [
+        "SMS",
+        "Contacts",
+        "Location"
+      ],
+      "ioc_suspicious_tld_min": 1
+    },
+    {
+      "id": "CLEARTEXT_ENDPOINTS",
+      "name": "Sends traffic over plain HTTP",
+      "category": "pua",
+      "severity": "low",
+      "score": 10,
+      "description": "Embeds http:// endpoints. Anything sent over them is readable and modifiable by anyone on the network path. Common in older apps and not malicious by itself, but it is a real weakness worth surfacing.\n",
+      "ioc_cleartext_urls_min": 2
     }
   ]
 }

@@ -29,7 +29,10 @@ data class ScanEvidence(
     val certificate: CertificateEvidence = CertificateEvidence.NONE,
 
     /** This package was previously signed by a different key. */
-    val signerChanged: Boolean = false
+    val signerChanged: Boolean = false,
+
+    /** Network and filesystem indicators recovered from the strings. */
+    val ioc: IocEvidence = IocEvidence.NONE
 )
 
 /**
@@ -72,7 +75,19 @@ data class Rule(
     /** Fires when the certificate's validity span is shorter than this. */
     val certValidityDaysBelow: Long? = null,
     /** The package was previously signed by a different key. */
-    val signerChanged: Boolean = false
+    val signerChanged: Boolean = false,
+
+    // ---- IOC conditions ----
+    /** At least one hardcoded URL or domain matches one of these substrings. */
+    val iocDomainsAny: List<String> = emptyList(),
+    /** At least this many routable IPv4 literals are embedded. */
+    val iocIpsMin: Int? = null,
+    /** At least this many domains use a throwaway TLD. */
+    val iocSuspiciousTldMin: Int? = null,
+    /** At least this many plain-HTTP URLs are embedded. */
+    val iocCleartextUrlsMin: Int? = null,
+    /** The app embeds a cryptocurrency wallet address. */
+    val iocCryptoAddress: Boolean = false
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -163,6 +178,26 @@ object RuleEngine {
         }
         if (rule.signerChanged && !e.signerChanged) return null
 
+        // ---- indicators of compromise ----
+        if (rule.iocDomainsAny.isNotEmpty()) {
+            val hit = rule.iocDomainsAny.firstNotNullOfOrNull { needle -> findIoc(e, needle) }
+                ?: return null
+            matched += hit
+        }
+        rule.iocIpsMin?.let { if (e.ioc.ipAddresses.size < it) return null }
+        rule.iocSuspiciousTldMin?.let {
+            if (e.ioc.suspiciousTlds.size < it) return null
+            matched += e.ioc.suspiciousTlds.take(3)
+        }
+        rule.iocCleartextUrlsMin?.let {
+            if (e.ioc.cleartextUrls.size < it) return null
+            matched += e.ioc.cleartextUrls.take(2)
+        }
+        if (rule.iocCryptoAddress) {
+            val addr = e.ioc.cryptoAddresses.firstOrNull() ?: return null
+            matched += addr
+        }
+
         // A rule with no conditions would fire on everything.
         if (isEmpty(rule)) return null
 
@@ -179,6 +214,13 @@ object RuleEngine {
         return e.apiCalls.firstOrNull { it.lowercase().contains(lower) }
     }
 
+    /** Search both the extracted domains and the full URLs. */
+    private fun findIoc(e: ScanEvidence, needle: String): String? {
+        val lower = needle.lowercase()
+        return e.ioc.domains.firstOrNull { it.contains(lower) }
+            ?: e.ioc.urls.firstOrNull { it.lowercase().contains(lower) }
+    }
+
     private fun isEmpty(r: Rule): Boolean =
         r.permissionsAll.isEmpty() && r.permissionsAny.isEmpty() &&
             r.stringsAll.isEmpty() && r.stringsAny.isEmpty() &&
@@ -187,5 +229,8 @@ object RuleEngine {
             !r.installerUnknown && !r.exportedUnprotected &&
             !r.certDebug && !r.certExpired && !r.certSelfSigned &&
             !r.certWeakSignature && r.certKeyBitsBelow == null &&
-            r.certValidityDaysBelow == null && !r.signerChanged
+            r.certValidityDaysBelow == null && !r.signerChanged &&
+            r.iocDomainsAny.isEmpty() && r.iocIpsMin == null &&
+            r.iocSuspiciousTldMin == null && r.iocCleartextUrlsMin == null &&
+            !r.iocCryptoAddress
 }

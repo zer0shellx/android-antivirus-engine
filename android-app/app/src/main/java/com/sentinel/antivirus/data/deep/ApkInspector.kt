@@ -29,7 +29,9 @@ data class DeepEvidence(
     /** Methods the code links against, resolved from the DEX reference tables. */
     val apiCalls: Set<String> = emptySet(),
     /** What the signing certificate says about who built this. */
-    val certificate: CertificateEvidence = CertificateEvidence.NONE
+    val certificate: CertificateEvidence = CertificateEvidence.NONE,
+    /** Network and filesystem indicators recovered from the strings. */
+    val ioc: IocEvidence = IocEvidence.NONE
 ) {
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
@@ -123,7 +125,10 @@ object ApkInspector {
             dexCount = dexCount,
             entryCount = entryCount,
             complete = sawDex,
-            apiCalls = apiCalls
+            apiCalls = apiCalls,
+            // Derived from the strings we already hold, so this costs one pass
+            // rather than a second read of every dex.
+            ioc = IocExtractor.extract(strings)
         )
     }
 

@@ -61,6 +61,12 @@ CONDITIONS = {
     "cert_key_bits_below",
     "cert_validity_days_below",
     "signer_changed",
+    # Indicators of compromise recovered from the strings.
+    "ioc_domains_any",
+    "ioc_ips_min",
+    "ioc_suspicious_tld_min",
+    "ioc_cleartext_urls_min",
+    "ioc_crypto_address",
 }
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
@@ -129,6 +135,7 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         "strings_any",
         "api_calls_all",
         "api_calls_any",
+        "ioc_domains_any",
     ):
         value = rule.get(key)
         if value is not None and (not isinstance(value, list) or not value):
@@ -141,6 +148,11 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     bits = rule.get("cert_key_bits_below")
     if bits is not None and not (0 < int(bits) <= 16384):
         return "cert_key_bits_below must be a sensible key length"
+
+    for key in ("ioc_ips_min", "ioc_suspicious_tld_min", "ioc_cleartext_urls_min"):
+        value = rule.get(key)
+        if value is not None and (not isinstance(value, int) or value < 1):
+            return f"{key} must be a positive integer"
 
     days = rule.get("cert_validity_days_below")
     if days is not None and not (0 < int(days) <= 36500):

@@ -84,7 +84,14 @@ object RuleDb {
             certKeyBitsBelow = if (o.has("cert_key_bits_below")) o.getInt("cert_key_bits_below") else null,
             certValidityDaysBelow =
                 if (o.has("cert_validity_days_below")) o.getLong("cert_validity_days_below") else null,
-            signerChanged = o.optBoolean("signer_changed", false)
+            signerChanged = o.optBoolean("signer_changed", false),
+            iocDomainsAny = strings(o.optJSONArray("ioc_domains_any")),
+            iocIpsMin = if (o.has("ioc_ips_min")) o.getInt("ioc_ips_min") else null,
+            iocSuspiciousTldMin =
+                if (o.has("ioc_suspicious_tld_min")) o.getInt("ioc_suspicious_tld_min") else null,
+            iocCleartextUrlsMin =
+                if (o.has("ioc_cleartext_urls_min")) o.getInt("ioc_cleartext_urls_min") else null,
+            iocCryptoAddress = o.optBoolean("ioc_crypto_address", false)
         )
     } catch (_: Exception) {
         null

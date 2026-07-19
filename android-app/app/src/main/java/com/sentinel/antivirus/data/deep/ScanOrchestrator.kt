@@ -147,6 +147,7 @@ object ScanOrchestrator {
             apiCalls = deep.apiCalls,
             certificate = deep.certificate,
             signerChanged = signerChanged,
+            ioc = deep.ioc,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete
