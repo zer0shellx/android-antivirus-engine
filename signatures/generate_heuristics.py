@@ -61,6 +61,7 @@ CONDITIONS = {
     "cert_key_bits_below",
     "cert_validity_days_below",
     "signer_changed",
+    "split_signer_mismatch",
     # Indicators of compromise recovered from the strings.
     "ioc_domains_any",
     "ioc_ips_min",

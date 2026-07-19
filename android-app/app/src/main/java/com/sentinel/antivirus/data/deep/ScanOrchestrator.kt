@@ -132,7 +132,10 @@ object ScanOrchestrator {
         }
 
         // 5. Worth a proper look: open it up.
-        val deep = ApkInspector.inspect(File(path))
+        // Splits included: a dynamic feature module is a full APK that arrives
+        // after install and is loaded at runtime, so scanning only the base
+        // examines the part an attacker has least reason to use.
+        val deep = ApkInspector.inspectAll(File(path), app.splitDirs.map(::File))
 
         // A signer change means the app was replaced, not updated -- Android
         // refuses same-key updates otherwise. Compare before recording, or the
@@ -147,6 +150,7 @@ object ScanOrchestrator {
             apiCalls = deep.apiCalls,
             certificate = deep.certificate,
             signerChanged = signerChanged,
+            splitSignerMismatch = deep.splitSignerMismatch,
             ioc = deep.ioc,
             components = deep.components,
             native = deep.native,

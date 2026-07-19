@@ -219,7 +219,10 @@ object AppCatalog {
             perms = perms,
             services = services,
             sig = null,
-            srcDir = app.sourceDir
+            srcDir = app.sourceDir,
+            // Null on a single-APK install, and on every install before Android
+            // 5.0 -- treated as "no splits" either way.
+            splitDirs = app.splitSourceDirs?.toList().orEmpty()
         )
     }
 

@@ -93,6 +93,34 @@ data class EvasionEvidence(
 ) {
     val packed: Boolean get() = packers.isNotEmpty()
 
+    /**
+     * Merge evidence from two APKs of the same installed app.
+     *
+     * Split sets are the reason this exists: a dropper can put its payload in a
+     * feature split and leave the base clean, so the set has to be judged as one
+     * app. The worst value wins on every axis — a packer in any split means the
+     * app is packed, and the highest obfuscation score is the one that matters,
+     * since averaging would let a large plain base dilute a hidden module.
+     */
+    operator fun plus(other: EvasionEvidence): EvasionEvidence {
+        if (!complete) return other
+        if (!other.complete) return this
+        return EvasionEvidence(
+            complete = true,
+            obfuscationScore = maxOf(obfuscationScore, other.obfuscationScore),
+            shortNameRatio = maxOf(shortNameRatio, other.shortNameRatio),
+            unicodeNameRatio = maxOf(unicodeNameRatio, other.unicodeNameRatio),
+            packers = (packers + other.packers).distinct(),
+            hiddenPayloads = (hiddenPayloads + other.hiddenPayloads).distinct(),
+            maxCompressionRatio = maxOf(maxCompressionRatio, other.maxCompressionRatio),
+            totalUncompressedBytes = totalUncompressedBytes + other.totalUncompressedBytes,
+            zipBomb = zipBomb || other.zipBomb,
+            malformed = (malformed + other.malformed).distinct(),
+            emulatorChecks = (emulatorChecks + other.emulatorChecks).distinct(),
+            antivirusChecks = (antivirusChecks + other.antivirusChecks).distinct()
+        )
+    }
+
     companion object {
         val NONE = EvasionEvidence()
     }

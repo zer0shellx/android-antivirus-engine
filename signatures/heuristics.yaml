@@ -29,6 +29,28 @@
 #   cert_key_bits_below   signing key shorter than N bits
 #   cert_validity_days_below  certificate valid for fewer than N days
 #   signer_changed    package was previously signed by a different key
+#   split_signer_mismatch  APKs in one install disagree on their signing key
+#   ioc_domains_any   a recovered domain or URL matches one of these substrings
+#   ioc_ips_min       at least N routable IP addresses were recovered
+#   ioc_suspicious_tld_min    at least N domains on a high-abuse TLD
+#   ioc_cleartext_urls_min    at least N plain http:// URLs
+#   ioc_crypto_address        a cryptocurrency wallet address was recovered
+#   exported_unprotected_min  at least N exported components with no permission
+#   exported_unprotected_type the unguarded export is of this component type
+#   manifest_debuggable       android:debuggable="true" in the manifest
+#   manifest_cleartext        cleartext HTTP traffic is permitted
+#   deep_link_scheme_any      registers a deep link on one of these schemes
+#   receiver_actions_any      a receiver listens for one of these actions
+#   native_imports_any    a bundled .so imports at least one of these symbols
+#   native_imports_all    a bundled .so imports every one of these
+#   obfuscation_score_above   identifier obfuscation scores above this (0..100)
+#   packer_detected   a commercial packer's marker files are present
+#   hidden_payload    executable code sits outside the paths Android loads from
+#   hidden_payload_format     that hidden code is dex, elf or zip specifically
+#   zip_bomb          the archive expands far past any legitimate size
+#   archive_malformed duplicate names or traversal paths -- defects no tool emits
+#   emulator_checks_min   references at least N emulator-detection markers
+#   antivirus_checks_min  looks for at least N security products by package name
 #
 # api_calls_* are stronger evidence than strings_*: a string only proves the
 # characters appear somewhere in the file, while an API call is resolved from
@@ -781,3 +803,16 @@ rules:
     obfuscation_score_above: 65
     installer_unknown: true
     native_libs_min: 1
+
+  - id: SPLIT_SIGNER_MISMATCH
+    name: "Split APK signed by a different key than the base"
+    category: trojan
+    severity: high
+    score: 55
+    description: >
+      One APK in this install is signed by a different key than the base. Android
+      requires every split in a set to share one signing key, so this cannot
+      happen by accident or by a developer's mistake -- a split was added or
+      replaced after the app was built, which is what injecting code into an
+      otherwise legitimate app looks like on disk.
+    split_signer_mismatch: true

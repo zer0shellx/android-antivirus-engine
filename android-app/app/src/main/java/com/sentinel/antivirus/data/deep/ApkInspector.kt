@@ -37,11 +37,43 @@ data class DeepEvidence(
     /** Imported/exported symbols from bundled native libraries. */
     val native: NativeEvidence = NativeEvidence.NONE,
     /** Packing, obfuscation, hidden payloads and archive abuse. */
-    val evasion: EvasionEvidence = EvasionEvidence.NONE
+    val evasion: EvasionEvidence = EvasionEvidence.NONE,
+
+    /** Whole APK, split, App Bundle, or not an Android package at all. */
+    val format: ApkFormat = ApkFormat.APK,
+
+    /** The split this archive declares itself to be, or null for a base APK. */
+    val splitName: String? = null,
+
+    /** How many APKs were merged into this evidence. 1 unless a split set. */
+    val apkCount: Int = 1,
+
+    /**
+     * A split is signed by a different key than the base APK.
+     *
+     * Android requires every APK in a set to share one signing key, so this
+     * cannot happen by accident — a mismatched split was added to the set after
+     * the developer built it. Distinct from [signerChanged] in the orchestrator,
+     * which compares one app against its own past; this compares the pieces of a
+     * single install against each other.
+     */
+    val splitSignerMismatch: Boolean = false
 ) {
+    /**
+     * True when the absence of code is expected rather than a failure.
+     *
+     * A density or language split contains resources and nothing else, so
+     * [complete] is false for a completely ordinary file. Without this the UI
+     * would report "analysis incomplete" on half the apps on a modern device.
+     */
+    val codeless: Boolean get() = splitName != null && dexCount == 0
+
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
-        val FAILED = DeepEvidence(emptySet(), emptyList(), 0.0, null, 0, 0, complete = false)
+        val FAILED = DeepEvidence(
+            emptySet(), emptyList(), 0.0, null, 0, 0,
+            complete = false, format = ApkFormat.UNKNOWN
+        )
     }
 }
 
@@ -67,6 +99,9 @@ object ApkInspector {
     /** Enough to identify dex, ELF and zip headers. Nothing more is needed. */
     private const val MAGIC_BYTES = 8
 
+    /** Splits beyond this are configuration variants; the evidence repeats. */
+    private const val MAX_SPLITS = 8
+
     fun inspect(apk: File): DeepEvidence = try {
         val body = ZipFile(apk).use { zip -> collect(zip) }
         // Read in its own pass: the certificate lives in META-INF and is worth
@@ -77,7 +112,72 @@ object ApkInspector {
         DeepEvidence.FAILED
     }
 
+    /**
+     * Inspects an installed app across its base APK and every split.
+     *
+     * A modern app is not one file. Play delivers most installs as a base plus
+     * configuration and feature splits, and each split is a full APK that can
+     * carry its own DEX and its own native libraries. Scanning only the base is
+     * scanning the part an attacker has least reason to use: a dynamic feature
+     * module is loaded at runtime, arrives after install, and until now was
+     * never opened at all.
+     *
+     * Evidence is merged into a single verdict because the splits are a single
+     * app — the installer refuses to run them apart, so judging them apart would
+     * invent a distinction the platform does not make.
+     */
+    fun inspectAll(base: File, splits: List<File>): DeepEvidence {
+        val baseEvidence = inspect(base)
+        if (splits.isEmpty()) return baseEvidence
+
+        var merged = baseEvidence
+        var count = 1
+        for (split in splits.take(MAX_SPLITS)) {
+            val evidence = inspect(split)
+            // A split we could not read must not erase what the base told us.
+            if (evidence.format == ApkFormat.UNKNOWN) continue
+            merged = merge(merged, evidence)
+            count++
+        }
+        return merged.copy(apkCount = count)
+    }
+
+    private fun merge(a: DeepEvidence, b: DeepEvidence): DeepEvidence {
+        val strings = a.strings + b.strings
+        return a.copy(
+            strings = strings,
+            nativeLibs = (a.nativeLibs + b.nativeLibs).distinct(),
+            maxEntropy = maxOf(a.maxEntropy, b.maxEntropy),
+            highestEntropyEntry =
+                if (b.maxEntropy > a.maxEntropy) b.highestEntropyEntry else a.highestEntropyEntry,
+            dexCount = a.dexCount + b.dexCount,
+            entryCount = a.entryCount + b.entryCount,
+            // Any readable code in the set means the set was analysable.
+            complete = a.complete || b.complete,
+            apiCalls = a.apiCalls + b.apiCalls,
+            // The base APK's manifest and certificate are the app's. A split's
+            // manifest is a stub that declares little beyond its own name.
+            certificate = a.certificate,
+            components = a.components,
+            // Compared, not discarded. Only a fingerprint we actually read can
+            // disagree -- an unreadable signature block is unknown, and calling
+            // unknown a mismatch would accuse every APK we failed to parse.
+            splitSignerMismatch = a.splitSignerMismatch || (
+                a.certificate.complete && b.certificate.complete &&
+                    a.certificate.fingerprintSha256 != b.certificate.fingerprintSha256
+                ),
+            // Recomputed over the union rather than merged: an indicator can be
+            // split across APKs, and deduplication has to see the whole set.
+            ioc = IocExtractor.extract(strings),
+            native = a.native + b.native,
+            evasion = a.evasion + b.evasion
+        )
+    }
+
     private fun collect(zip: ZipFile): DeepEvidence {
+        // Decided from entry names before anything is inflated, so the layout is
+        // known in time to look for code in the right place.
+        val format = ApkLayout.detect(zip.entries().toList().map { it.name })
         val strings = LinkedHashSet<String>()
         val apiCalls = LinkedHashSet<String>()
         val nativeLibs = mutableListOf<String>()
@@ -89,6 +189,7 @@ object ApkInspector {
         var components = ComponentEvidence.NONE
         var native = NativeEvidence.NONE
         var nativeParsed = 0
+        var splitName: String? = null
         val archive = mutableListOf<ArchiveEntryFacts>()
 
         val entries = zip.entries()
@@ -96,7 +197,11 @@ object ApkInspector {
             val entry = entries.nextElement()
             entryCount++
             if (entry.isDirectory) continue
-            val name = entry.name
+            // A bundle's paths are rewritten to the plain-APK shape, so every
+            // check below works on a format it was never written for. Null means
+            // build metadata rather than app content -- skipped, since reporting
+            // bundletool's own records as app findings would be nonsense.
+            val name = ApkLayout.normalise(entry.name, format) ?: continue
 
             // Recorded before anything is inflated. A zip bomb has to be caught
             // from the header, since noticing it after decompression is noticing
@@ -148,7 +253,13 @@ object ApkInspector {
                 name == "AndroidManifest.xml" -> {
                     runCatching { zip.getInputStream(entry).use { it.readBytes() } }
                         .getOrNull()
-                        ?.let { components = ComponentAnalyzer.analyze(it) }
+                        ?.let { bytes ->
+                            components = ComponentAnalyzer.analyze(bytes)
+                            // Read from the manifest, not the filename: the
+                            // installer honours this attribute, and a file on
+                            // disk can be named anything at all.
+                            splitName = ApkLayout.splitName(AxmlParser.parse(bytes))
+                        }
                 }
             }
 
@@ -179,7 +290,9 @@ object ApkInspector {
             ioc = IocExtractor.extract(strings),
             components = components,
             native = native,
-            evasion = EvasionAnalyzer.analyze(archive, strings)
+            evasion = EvasionAnalyzer.analyze(archive, strings),
+            format = if (format == ApkFormat.APK && splitName != null) ApkFormat.SPLIT else format,
+            splitName = splitName
         )
     }
 

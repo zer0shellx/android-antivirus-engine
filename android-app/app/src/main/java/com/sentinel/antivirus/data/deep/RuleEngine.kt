@@ -31,6 +31,9 @@ data class ScanEvidence(
     /** This package was previously signed by a different key. */
     val signerChanged: Boolean = false,
 
+    /** A split APK is signed by a different key than the base. */
+    val splitSignerMismatch: Boolean = false,
+
     /** Network and filesystem indicators recovered from the strings. */
     val ioc: IocEvidence = IocEvidence.NONE,
 
@@ -85,6 +88,8 @@ data class Rule(
     val certValidityDaysBelow: Long? = null,
     /** The package was previously signed by a different key. */
     val signerChanged: Boolean = false,
+    /** The APKs in this install disagree on their signing key. */
+    val splitSignerMismatch: Boolean = false,
 
     // ---- IOC conditions ----
     /** At least one hardcoded URL or domain matches one of these substrings. */
@@ -231,6 +236,7 @@ object RuleEngine {
             if (!cert.complete || cert.validityDays <= 0 || cert.validityDays >= it) return null
         }
         if (rule.signerChanged && !e.signerChanged) return null
+        if (rule.splitSignerMismatch && !e.splitSignerMismatch) return null
 
         // ---- indicators of compromise ----
         if (rule.iocDomainsAny.isNotEmpty()) {
@@ -366,6 +372,7 @@ object RuleEngine {
             !r.certDebug && !r.certExpired && !r.certSelfSigned &&
             !r.certWeakSignature && r.certKeyBitsBelow == null &&
             r.certValidityDaysBelow == null && !r.signerChanged &&
+            !r.splitSignerMismatch &&
             r.iocDomainsAny.isEmpty() && r.iocIpsMin == null &&
             r.iocSuspiciousTldMin == null && r.iocCleartextUrlsMin == null &&
             !r.iocCryptoAddress &&

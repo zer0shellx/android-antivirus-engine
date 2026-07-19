@@ -128,7 +128,20 @@ object ApkScanner {
                 // here, and leaving them false keeps us from inventing evidence.
                 installerUnknown = false,
                 hasUnprotectedExported = false,
-                deepComplete = deep.complete
+                // Everything the inspector recovered from the file itself. These
+                // were previously dropped here, which left every certificate,
+                // indicator, component, native and evasion rule unable to fire on
+                // a file the user picked — the one scan they asked for directly.
+                apiCalls = deep.apiCalls,
+                certificate = deep.certificate,
+                ioc = deep.ioc,
+                components = deep.components,
+                native = deep.native,
+                evasion = deep.evasion,
+                // A resource-only split has no code by design. Treating that as
+                // an incomplete analysis would report an ordinary file as one we
+                // failed to read.
+                deepComplete = deep.complete || deep.codeless
             )
             val hits = RuleEngine.evaluate(evidence, RuleDb.rules)
 
@@ -140,7 +153,10 @@ object ApkScanner {
                 match = signature,
                 meta = meta,
                 uri = uri,
-                verdict = VerdictEngine.decide(signature, hits, scanCompleted = true, deepCompleted = deep.complete),
+                verdict = VerdictEngine.decide(
+                    signature, hits, scanCompleted = true,
+                    deepCompleted = deep.complete || deep.codeless
+                ),
                 hits = hits,
                 nativeLibs = deep.nativeLibs,
                 maxEntropy = deep.maxEntropy,

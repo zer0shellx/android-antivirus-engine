@@ -642,6 +642,15 @@
       "obfuscation_score_above": 65,
       "installer_unknown": true,
       "native_libs_min": 1
+    },
+    {
+      "id": "SPLIT_SIGNER_MISMATCH",
+      "name": "Split APK signed by a different key than the base",
+      "category": "trojan",
+      "severity": "high",
+      "score": 55,
+      "description": "One APK in this install is signed by a different key than the base. Android requires every split in a set to share one signing key, so this cannot happen by accident or by a developer's mistake -- a split was added or replaced after the app was built, which is what injecting code into an otherwise legitimate app looks like on disk.\n",
+      "split_signer_mismatch": true
     }
   ]
 }

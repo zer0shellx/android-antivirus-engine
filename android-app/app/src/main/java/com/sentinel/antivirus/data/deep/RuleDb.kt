@@ -85,6 +85,7 @@ object RuleDb {
             certValidityDaysBelow =
                 if (o.has("cert_validity_days_below")) o.getLong("cert_validity_days_below") else null,
             signerChanged = o.optBoolean("signer_changed", false),
+            splitSignerMismatch = o.optBoolean("split_signer_mismatch", false),
             iocDomainsAny = strings(o.optJSONArray("ioc_domains_any")),
             iocIpsMin = if (o.has("ioc_ips_min")) o.getInt("ioc_ips_min") else null,
             iocSuspiciousTldMin =

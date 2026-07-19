@@ -77,8 +77,16 @@ data class AppInfo(
     val services: List<ServiceInfo>,
     /** Non-null once a scan matched this app's APK hash against the signature DB. */
     var sig: SigMatch?,
-    /** Path to the installed APK on disk; null for sample data. */
-    val srcDir: String? = null
+    /** Path to the installed base APK on disk; null for sample data. */
+    val srcDir: String? = null,
+    /**
+     * Paths to the app's split APKs, empty for a single-APK install.
+     *
+     * Each split is a complete APK that may carry its own code and native
+     * libraries, so these are scanned alongside the base rather than assumed to
+     * be resources.
+     */
+    val splitDirs: List<String> = emptyList()
 ) {
     /** Risk score is computed lazily by [RiskEngine]; carried here for sorted lists. */
     var score: Int = 0
