@@ -104,10 +104,21 @@ object SignatureDb {
      * one of them on each cold start, and any single lost file would silently
      * corrupt the database.
      *
-     * Returns the number of entries now active.
+     * Returns the number of entries now active, or null when the update was
+     * refused for going backwards.
      */
     @Synchronized
-    fun applyUpdate(ctx: Context, update: SignatureUpdate): Int {
+    fun applyUpdate(ctx: Context, update: SignatureUpdate): Int? {
+        // Anti-rollback. A valid signature proves the bundle came from us; it
+        // says nothing about *when*. An attacker who captured last month's
+        // response can replay it verbatim and it verifies perfectly, quietly
+        // downgrading the database and erasing every hash added since --
+        // including the one for whatever they are about to install.
+        //
+        // Equal versions are allowed through: a delta re-sent at the same
+        // version is a retry, not a downgrade.
+        if (update.version < version) return null
+
         val merged = if (update.full) {
             update.added
         } else {

@@ -3,6 +3,7 @@ package com.sentinel.antivirus.data.deep
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
  * The heuristic rules, loaded from `assets/heuristics.json` (generated from
@@ -17,6 +18,9 @@ object RuleDb {
 
     private const val ASSET = "heuristics.json"
 
+    /** A verified bundle from the backend, newer than the one in the APK. */
+    private const val SYNCED_FILE = "heuristics_synced.json"
+
     @Volatile
     private var loaded = false
 
@@ -26,23 +30,111 @@ object RuleDb {
     var rules: List<Rule> = emptyList()
         private set
 
+    /** Where the active rules came from: the APK, or a synced bundle. */
+    var source: String = "bundled"
+        private set
+
+    /** Rule ids withdrawn by the backend. Kept for display and for tests. */
+    var revoked: Set<String> = emptySet()
+        private set
+
     val isLoaded: Boolean get() = loaded
 
     @Synchronized
     fun load(ctx: Context) {
         if (loaded) return
-        val json = runCatching {
-            ctx.assets.open(ASSET).bufferedReader().use { it.readText() }
-        }.getOrNull()
 
-        parse(json)?.let { (v, list) ->
-            version = v
-            rules = list
+        // The APK's own bundle first, so a device that has never synced -- or
+        // whose stored file is corrupt -- still has rules to work with.
+        parse(runCatching {
+            ctx.assets.open(ASSET).bufferedReader().use { it.readText() }
+        }.getOrNull())?.let { bundle ->
+            version = bundle.version
+            rules = bundle.rules
+            revoked = bundle.revoked
         }
+
+        val synced = File(ctx.filesDir, SYNCED_FILE)
+        if (synced.exists()) {
+            parse(runCatching { synced.readText() }.getOrNull())?.let { bundle ->
+                // A stored bundle older than the APK's means the app was updated
+                // since the last sync. The newer rules win.
+                if (bundle.version >= version) {
+                    version = bundle.version
+                    rules = bundle.rules
+                    revoked = bundle.revoked
+                    source = "synced"
+                }
+            }
+        }
+
+        rules = rules.filterNot { it.id in revoked }
         loaded = true
     }
 
-    private fun parse(json: String?): Pair<Int, List<Rule>>? {
+    /**
+     * Adopt a verified bundle from the backend.
+     *
+     * The caller must have checked the signature already — this decides only
+     * whether the bundle is *newer*, which is a separate question a valid
+     * signature cannot answer. Returns the number of active rules, or null when
+     * the bundle was refused.
+     */
+    @Synchronized
+    fun applyUpdate(ctx: Context, body: String): Int? {
+        val bundle = accept(version, body) ?: return null
+
+        version = bundle.version
+        revoked = bundle.revoked
+        rules = bundle.active
+        source = "synced"
+        loaded = true
+        runCatching { File(ctx.filesDir, SYNCED_FILE).writeText(body) }
+        return rules.size
+    }
+
+    /**
+     * Whether a verified bundle may replace the one at [currentVersion].
+     *
+     * Pure, and separate from [applyUpdate], because this is the part that has
+     * to be right: the file write is incidental, while these three refusals are
+     * what stop a signed response from disarming the scanner. Returns null when
+     * the bundle must be refused.
+     */
+    internal fun accept(currentVersion: Int, body: String): Bundle? {
+        val bundle = parse(body) ?: return null
+
+        // Anti-rollback. Replaying a genuinely signed older bundle would restore
+        // rules we have since corrected, and -- worse -- resurrect any rule the
+        // backend revoked, since revocation lives in the bundle that replaces
+        // it. Equal versions pass so a re-sent bundle is a harmless retry.
+        if (bundle.version < currentVersion) return null
+
+        // An empty rule set verifies perfectly and detects nothing. Treating it
+        // as valid would let one truncated file silently disarm the heuristics
+        // while the app went on reporting the device protected.
+        //
+        // Measured after revocation, not before. Checking `rules` alone leaves
+        // the same hole one step removed: a bundle that ships every rule and
+        // revokes every rule passes a non-empty check and still arrives at zero
+        // active rules. Revocation is meant to withdraw a bad rule, not to be a
+        // remote off switch for the engine.
+        if (bundle.active.isEmpty()) return null
+
+        return bundle
+    }
+
+    /** Version, rules, and any ids the backend has withdrawn. */
+    internal data class Bundle(
+        val version: Int,
+        val rules: List<Rule>,
+        val revoked: Set<String>
+    ) {
+        /** Rules that will actually be evaluated: everything not revoked. */
+        val active: List<Rule> get() = rules.filterNot { it.id in revoked }
+    }
+
+    internal fun parse(json: String?): Bundle? {
         if (json == null) return null
         return try {
             val root = JSONObject(json)
@@ -52,9 +144,18 @@ object RuleDb {
                     ruleFrom(arr.getJSONObject(i))?.let(::add)
                 }
             }
-            root.getInt("version") to parsed
+            Bundle(root.getInt("version"), parsed, ids(root.optJSONArray("revoked")))
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun ids(arr: JSONArray?): Set<String> {
+        if (arr == null) return emptySet()
+        return buildSet {
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+            }
         }
     }
 

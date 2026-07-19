@@ -30,6 +30,18 @@ SIGNING_KEY = Path(os.getenv("AVENGINE_SIGNING_KEY", BASE_DIR / "signing_key.pem
 DB_PATH = Path(os.getenv("AVENGINE_DB_PATH", BASE_DIR / "avengine.db"))
 SIGNATURES_JSON = Path(os.getenv("AVENGINE_SIGNATURES", BASE_DIR / "signatures.json"))
 
+# Generated from signatures/heuristics.yaml by generate_heuristics.py. Served
+# signed so a device can take new detection logic without a Play Store release --
+# and, more importantly, so it can refuse logic that did not come from us.
+HEURISTICS_JSON = Path(os.getenv("AVENGINE_HEURISTICS", BASE_DIR / "heuristics.json"))
+
+# Rules withdrawn in an emergency, by id. A rule that turns out to flag a popular
+# app has to be killable within the hour: waiting on a store review while every
+# install screams about a false positive is not a recovery plan. Listing an id
+# here disables it on every device at the next sync, and the device keeps
+# honouring that list until a later bundle drops the id.
+REVOKED_RULES = [r.strip() for r in os.getenv("AVENGINE_REVOKED_RULES", "").split(",") if r.strip()]
+
 # Vite's dev server. Production must set AVENGINE_CORS_ORIGINS to the real
 # dashboard origin -- these defaults are useless to an attacker but also
 # useless in production, which is the safe way round.
@@ -96,6 +108,35 @@ def create_app() -> FastAPI:
             headers["X-Signature"] = signer.sign_b64(body)
             headers["X-Signature-Key-Id"] = signer.key_id
         return Response(content=body, media_type="application/json", headers=headers)
+
+    @api.get("/heuristics")
+    def get_heuristics() -> Response:
+        """The heuristic rule bundle, signed exactly like the signature bundle.
+
+        Rules ship in the APK too, so this is an update channel rather than the
+        only source. That matters for the failure mode: a device that cannot
+        reach this endpoint keeps the rules it was built with and stays useful,
+        where a device that trusted an unsigned response could be handed rules
+        that score real malware at zero.
+
+        Served whole rather than as a delta. The bundle is a few tens of
+        kilobytes against the signature database's 2.5 MB, so the complexity of
+        merging deltas -- and the extra ways that can go wrong -- buys nothing.
+        """
+        try:
+            payload = json.loads(HEURISTICS_JSON.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            log.exception("heuristic bundle unreadable at %s", HEURISTICS_JSON)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="heuristic bundle unavailable",
+            ) from None
+
+        # Sent even when empty: the device must be able to tell "nothing is
+        # revoked" from "this backend does not do revocation", and an absent
+        # field cannot say which.
+        payload["revoked"] = REVOKED_RULES
+        return _signed(payload)
 
     @api.get("/signatures")
     def get_signatures(since: int | None = None) -> Response:

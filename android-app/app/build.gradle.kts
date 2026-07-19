@@ -54,4 +54,10 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     testImplementation("junit:junit:4.13.2")
+
+    // The android.jar on the unit-test classpath is stubbed: every org.json
+    // method throws "not mocked", so rule- and signature-bundle parsing could
+    // not be tested at all. This is the same API, really implemented, and it is
+    // test-only -- the app still uses the platform's copy at runtime.
+    testImplementation("org.json:json:20240303")
 }

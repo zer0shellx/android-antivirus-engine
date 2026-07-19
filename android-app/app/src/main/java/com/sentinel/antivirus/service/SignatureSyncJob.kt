@@ -8,9 +8,11 @@ import android.content.Context
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.data.AppCatalog
 import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.HeuristicSyncResult
 import com.sentinel.antivirus.data.DeviceScanner
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.data.SyncResult
+import com.sentinel.antivirus.data.deep.RuleDb
 import java.util.concurrent.TimeUnit
 
 /**
@@ -56,6 +58,18 @@ class SignatureSyncJob : android.app.job.JobService() {
                     // connection; leave it for a user-initiated sync, which can
                     // actually tell them what happened.
                     is SyncResult.Rejected -> retry = false
+                }
+
+                // Rules travel on the same schedule but their own request. A
+                // signature sync that fails must not take the rule update with
+                // it: they are independent channels, and the heuristics are what
+                // stand a chance against a sample nobody has catalogued yet.
+                RuleDb.load(applicationContext)
+                when (val rules = Backend.fetchHeuristics(applicationContext)) {
+                    is HeuristicSyncResult.Success ->
+                        RuleDb.applyUpdate(applicationContext, rules.body)
+                    is HeuristicSyncResult.Unreachable -> retry = true
+                    is HeuristicSyncResult.Rejected -> Unit
                 }
             } catch (_: Exception) {
                 retry = true

@@ -36,6 +36,21 @@ sealed interface SyncResult {
 }
 
 /**
+ * Outcome of a heuristic rule sync.
+ *
+ * [Rejected] is deliberately distinct from [Unreachable]: being offline is
+ * ordinary, while a response that fails verification means something is
+ * tampering with the connection, and the two must not be reported as the same
+ * thing to the user or retried on the same schedule.
+ */
+sealed interface HeuristicSyncResult {
+    /** The verified bundle body, still unparsed. */
+    data class Success(val body: String) : HeuristicSyncResult
+    data object Unreachable : HeuristicSyncResult
+    data object Rejected : HeuristicSyncResult
+}
+
+/**
  * Minimal client for the AVEngine FastAPI backend (`backend/`), speaking its
  * exact schemas: `GET /signatures` returns {version, signatures[]} and
  * `POST /telemetry` accepts a DetectionIn. Dependency-free by design —
@@ -94,6 +109,35 @@ object Backend {
 
         val update = parse(body.toString(Charsets.UTF_8)) ?: return SyncResult.Unreachable
         return SyncResult.Success(update)
+    }
+
+    /**
+     * Fetch the heuristic rule bundle, rejecting anything the backend did not
+     * sign — the same guarantee, and the same key, as [fetchSignatures].
+     *
+     * Rules decide what counts as malicious, so an unsigned rule channel is a
+     * way to switch the scanner off from the network: hand it a bundle that
+     * scores everything zero and every scan comes back clean, with the UI still
+     * cheerfully reporting the device protected.
+     *
+     * Returned raw. Verification is this layer's job; deciding whether the
+     * bundle is *newer* belongs to the thing that owns the current version.
+     */
+    fun fetchHeuristics(ctx: Context): HeuristicSyncResult {
+        val (body, signatureB64) = try {
+            val conn = open("GET", "${Prefs.backendUrl}/heuristics")
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val header = conn.getHeaderField(SIGNATURE_HEADER)
+            conn.disconnect()
+            bytes to header
+        } catch (_: Exception) {
+            return HeuristicSyncResult.Unreachable
+        }
+
+        if (!BundleVerifier.verify(ctx, body, signatureB64)) {
+            return HeuristicSyncResult.Rejected
+        }
+        return HeuristicSyncResult.Success(body.toString(Charsets.UTF_8))
     }
 
     /** Handles both shapes: {version, signatures[]} and {version, mode, added[], removed[]}. */
