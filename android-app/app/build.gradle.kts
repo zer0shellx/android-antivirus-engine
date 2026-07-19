@@ -61,3 +61,12 @@ dependencies {
     // test-only -- the app still uses the platform's copy at runtime.
     testImplementation("org.json:json:20240303")
 }
+
+// Forward the corpus properties to the test JVM. Gradle does not pass -D
+// through by default, so without this CorpusEvaluationTest would see no corpus
+// and skip itself silently -- reporting success while measuring nothing.
+tasks.withType<Test>().configureEach {
+    listOf("avengine.corpus", "avengine.corpus.label").forEach { key ->
+        System.getProperty(key)?.let { systemProperty(key, it) }
+    }
+}

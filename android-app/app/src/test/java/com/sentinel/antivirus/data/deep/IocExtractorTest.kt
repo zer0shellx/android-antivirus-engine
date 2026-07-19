@@ -276,4 +276,42 @@ class IocExtractorTest {
 
         assertTrue(hit.matchedStrings.any { it.contains("evil.tk") })
     }
+
+    // ---- resistance to hostile input ---------------------------------------
+
+    @Test
+    fun `a string of thousands of labels does not exhaust the stack`() {
+        // Found by the parser fuzzer, not by review. Java recurses once per
+        // iteration of a repeated group, so an unbounded label count let this
+        // input -- which costs an attacker nothing to place in a DEX -- kill the
+        // scan with a StackOverflowError. An antivirus that a crafted file can
+        // switch off is the failure mode that matters most here.
+        val hostile = "a" + ".a".repeat(5_000)
+
+        val result = IocExtractor.extract(setOf(hostile))
+
+        assertTrue(result.domains.isEmpty())
+    }
+
+    @Test
+    fun `a long dotted string inside a url does not exhaust the stack`() {
+        val hostile = "http://" + "a.".repeat(5_000) + "com"
+
+        IocExtractor.extract(setOf(hostile))
+    }
+
+    @Test
+    fun `bounding the label count still accepts real domains`() {
+        // The fix caps repetition, so this pins that ordinary hosts -- including
+        // deep ones -- are unaffected by the bound.
+        val strings = setOf(
+            "https://api.example.com/v1",
+            "https://a.b.c.d.example.co.uk/path"
+        )
+
+        val domains = IocExtractor.extract(strings).domains
+
+        assertTrue(domains.any { it.contains("api.example.com") })
+        assertTrue(domains.any { it.contains("a.b.c.d.example.co.uk") })
+    }
 }

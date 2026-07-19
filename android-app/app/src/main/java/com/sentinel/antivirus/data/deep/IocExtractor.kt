@@ -58,9 +58,22 @@ object IocExtractor {
 
     private val URL = Regex("""\bhttps?://[^\s"'<>\\^`{|}]{4,2000}""", RegexOption.IGNORE_CASE)
 
-    /** A bare host: labels, a dot, then a plausible TLD. Validated further below. */
+    /**
+     * A bare host: labels, a dot, then a plausible TLD. Validated further below.
+     *
+     * The label count is bounded at 12, and that bound is load-bearing rather
+     * than tidiness. Java implements a repeated group by recursing once per
+     * iteration, so an unbounded `+` here let a string of a few thousand
+     * dot-separated labels — `a.a.a.a...`, which costs an attacker nothing to
+     * put in a DEX — exhaust the stack and take the scan down with a
+     * StackOverflowError. No amount of rewriting the pattern avoids that; the
+     * repetition itself has to be capped.
+     *
+     * Twelve is far past anything real. DNS permits 127 labels, and hosts in the
+     * wild use three or four.
+     */
     private val DOMAIN = Regex(
-        """\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})\b""",
+        """\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,12}[a-z]{2,24})\b""",
         RegexOption.IGNORE_CASE
     )
 
