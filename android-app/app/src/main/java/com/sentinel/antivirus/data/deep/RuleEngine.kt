@@ -38,7 +38,10 @@ data class ScanEvidence(
     val components: ComponentEvidence = ComponentEvidence.NONE,
 
     /** Symbols and dependencies from bundled native libraries. */
-    val native: NativeEvidence = NativeEvidence.NONE
+    val native: NativeEvidence = NativeEvidence.NONE,
+
+    /** Packing, obfuscation, hidden payloads and archive abuse. */
+    val evasion: EvasionEvidence = EvasionEvidence.NONE
 )
 
 /**
@@ -113,17 +116,42 @@ data class Rule(
     /** A bundled .so imports at least one of these functions. */
     val nativeImportsAny: List<String> = emptyList(),
     /** A bundled .so imports every one of these. */
-    val nativeImportsAll: List<String> = emptyList()
+    val nativeImportsAll: List<String> = emptyList(),
+
+    // ---- anti-evasion conditions ----
+    /** Identifier obfuscation scores above this (0..100). Never use alone. */
+    val obfuscationScoreAbove: Int? = null,
+    /** A commercial packer's marker files are present. */
+    val packerDetected: Boolean = false,
+    /** Executable code sits outside the paths Android loads from. */
+    val hiddenPayload: Boolean = false,
+    /** That hidden code is specifically this format: `dex`, `elf` or `zip`. */
+    val hiddenPayloadFormat: String? = null,
+    /** The archive expands far past any legitimate size. */
+    val zipBomb: Boolean = false,
+    /** Duplicate names, traversal paths — defects no build tool produces. */
+    val archiveMalformed: Boolean = false,
+    /** References at least this many emulator-detection markers. */
+    val emulatorChecksMin: Int? = null,
+    /** Looks for at least this many security products by package name. */
+    val antivirusChecksMin: Int? = null
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
      *
      * Certificate conditions are excluded on purpose: the certificate is read
      * from the archive's META-INF, which does not require a complete DEX walk.
+     * So are the archive-structure conditions — a packer marker is a filename in
+     * the zip index, and that index stays readable when the code does not.
+     *
+     * The evasion conditions derived from the *string table* are included, since
+     * those do need the DEX read.
      */
     val needsDeepScan: Boolean
         get() = stringsAll.isNotEmpty() || stringsAny.isNotEmpty() ||
-            apiCallsAll.isNotEmpty() || apiCallsAny.isNotEmpty()
+            apiCallsAll.isNotEmpty() || apiCallsAny.isNotEmpty() ||
+            obfuscationScoreAbove != null || emulatorChecksMin != null ||
+            antivirusChecksMin != null
 }
 
 /** A rule that fired, and why. The reasons are shown to the user verbatim. */
@@ -259,6 +287,44 @@ object RuleEngine {
             matched += rule.nativeImportsAll.take(3).map { "native: $it" }
         }
 
+        // ---- anti-evasion ----
+        // Same discipline as everywhere else: an archive we could not walk told
+        // us nothing, and "no packer marker found" in that case is not a fact.
+        val ev = e.evasion
+        rule.obfuscationScoreAbove?.let {
+            if (!ev.complete || ev.obfuscationScore <= it) return null
+            matched += "obfuscation score ${ev.obfuscationScore}"
+        }
+        if (rule.packerDetected) {
+            if (!ev.complete) return null
+            val packer = ev.packers.firstOrNull() ?: return null
+            matched += "packer: $packer"
+        }
+        if (rule.hiddenPayload) {
+            if (!ev.complete) return null
+            val payload = ev.hiddenPayloads.firstOrNull() ?: return null
+            matched += "hidden ${payload.format}: ${payload.entry}"
+        }
+        rule.hiddenPayloadFormat?.let { format ->
+            if (!ev.complete) return null
+            val payload = ev.hiddenPayloads.firstOrNull { it.format == format } ?: return null
+            matched += "hidden ${payload.format}: ${payload.entry}"
+        }
+        if (rule.zipBomb && !(ev.complete && ev.zipBomb)) return null
+        if (rule.archiveMalformed) {
+            if (!ev.complete) return null
+            val defect = ev.malformed.firstOrNull() ?: return null
+            matched += defect
+        }
+        rule.emulatorChecksMin?.let {
+            if (!ev.complete || ev.emulatorChecks.size < it) return null
+            matched += ev.emulatorChecks.take(3)
+        }
+        rule.antivirusChecksMin?.let {
+            if (!ev.complete || ev.antivirusChecks.size < it) return null
+            matched += ev.antivirusChecks.take(3)
+        }
+
         if (rule.receiverActionsAny.isNotEmpty()) {
             if (!comp.complete) return null
             val allActions = comp.components.flatMap { it.actions }
@@ -306,5 +372,9 @@ object RuleEngine {
             r.exportedUnprotectedMin == null && r.exportedUnprotectedType == null &&
             !r.manifestDebuggable && !r.manifestCleartext &&
             r.deepLinkSchemeAny.isEmpty() && r.receiverActionsAny.isEmpty() &&
-            r.nativeImportsAny.isEmpty() && r.nativeImportsAll.isEmpty()
+            r.nativeImportsAny.isEmpty() && r.nativeImportsAll.isEmpty() &&
+            r.obfuscationScoreAbove == null && !r.packerDetected &&
+            !r.hiddenPayload && r.hiddenPayloadFormat == null &&
+            !r.zipBomb && !r.archiveMalformed &&
+            r.emulatorChecksMin == null && r.antivirusChecksMin == null
 }

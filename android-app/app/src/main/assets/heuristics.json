@@ -557,6 +557,91 @@
         "CCCrypt",
         "mmap"
       ]
+    },
+    {
+      "id": "EVASION_HIDDEN_DEX",
+      "name": "Executable code hidden outside the code path",
+      "category": "trojan",
+      "severity": "high",
+      "score": 45,
+      "description": "A DEX or nested APK sits under assets/ or res/, or behind a misleading extension. Android only loads classes*.dex from the archive root, so code stored anywhere else exists to be loaded by the app itself after install -- after every store review and install-time check has already passed.\n",
+      "hidden_payload": true
+    },
+    {
+      "id": "EVASION_HIDDEN_NATIVE",
+      "name": "Native library hidden outside lib/",
+      "category": "trojan",
+      "severity": "high",
+      "score": 40,
+      "description": "An ELF binary is stored somewhere other than lib/. The linker only loads from lib/, so a library elsewhere must be copied out and loaded by hand at runtime, which is a deliberate step no ordinary build performs.\n",
+      "hidden_payload_format": "elf"
+    },
+    {
+      "id": "EVASION_PACKED_SIDELOADED",
+      "name": "Packed code from an unknown source",
+      "category": "trojan",
+      "severity": "high",
+      "score": 40,
+      "description": "The app is wrapped by a commercial packer and did not come from a store. Packing alone is legitimate anti-piracy, but it means the real code is encrypted and every check this engine runs sees only the loader stub. Paired with sideloading there is no store review standing behind that opacity.\n",
+      "packer_detected": true,
+      "installer_unknown": true
+    },
+    {
+      "id": "EVASION_PACKED_HIDDEN_PAYLOAD",
+      "name": "Packer plus a concealed payload",
+      "category": "trojan",
+      "severity": "high",
+      "score": 45,
+      "description": "A packer stub and executable code stashed outside the loadable paths. The packer explains why static analysis finds nothing; the hidden payload is what it was hiding. Neither is conclusive alone and together they are the standard dropper build.\n",
+      "packer_detected": true,
+      "hidden_payload": true
+    },
+    {
+      "id": "EVASION_ZIP_BOMB",
+      "name": "Archive expands far beyond its size",
+      "category": "pua",
+      "severity": "medium",
+      "score": 35,
+      "description": "An entry decompresses to hundreds of times its stored size, or the archive unpacks past two gigabytes. No legitimate APK is built this way. It is aimed at the scanner rather than the user: exhaust the analyser's memory and the file goes unexamined.\n",
+      "zip_bomb": true
+    },
+    {
+      "id": "EVASION_MALFORMED_ARCHIVE",
+      "name": "Archive structure no build tool produces",
+      "category": "trojan",
+      "severity": "high",
+      "score": 40,
+      "description": "Duplicate entry names or paths escaping the archive root. A duplicated name lets the signature verifier and the installer read different bytes for the same file, which is the shape of the original Master Key bugs; a traversal path aims to write outside the app's own directory during extraction.\n",
+      "archive_malformed": true
+    },
+    {
+      "id": "EVASION_SANDBOX_AWARE",
+      "name": "Checks whether it is running in an emulator",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 30,
+      "description": "References several emulator fingerprints -- qemu properties, the goldfish hardware name, the qemud socket. Some games and banking apps do this too, so it is scored as a caveat: it means a dynamic analysis run that came back clean may simply have been watched.\n",
+      "emulator_checks_min": 3
+    },
+    {
+      "id": "EVASION_ANTIVIRUS_AWARE",
+      "name": "Looks for installed security products",
+      "category": "trojan",
+      "severity": "high",
+      "score": 40,
+      "description": "Enumerates antivirus package names. An ordinary app has no reason to know which security product is installed. Malware checks so it can stay dormant, disable the product, or steer the user into removing it.\n",
+      "antivirus_checks_min": 2
+    },
+    {
+      "id": "EVASION_OBFUSCATED_SIDELOADED_NATIVE",
+      "name": "Heavily obfuscated, sideloaded, and carrying native code",
+      "category": "trojan",
+      "severity": "medium",
+      "score": 30,
+      "description": "Identifiers are renamed past the point a normal release build reaches, the app arrived from outside a store, and it ships native libraries. Each is ordinary alone -- minification is a build default -- but together nothing about this app is reviewable by anyone, from any direction.\n",
+      "obfuscation_score_above": 65,
+      "installer_unknown": true,
+      "native_libs_min": 1
     }
   ]
 }

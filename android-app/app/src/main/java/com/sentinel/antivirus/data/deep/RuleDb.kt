@@ -100,7 +100,18 @@ object RuleDb {
             deepLinkSchemeAny = strings(o.optJSONArray("deep_link_scheme_any")),
             receiverActionsAny = strings(o.optJSONArray("receiver_actions_any")),
             nativeImportsAny = strings(o.optJSONArray("native_imports_any")),
-            nativeImportsAll = strings(o.optJSONArray("native_imports_all"))
+            nativeImportsAll = strings(o.optJSONArray("native_imports_all")),
+            obfuscationScoreAbove =
+                if (o.has("obfuscation_score_above")) o.getInt("obfuscation_score_above") else null,
+            packerDetected = o.optBoolean("packer_detected", false),
+            hiddenPayload = o.optBoolean("hidden_payload", false),
+            hiddenPayloadFormat = o.optString("hidden_payload_format").ifEmpty { null },
+            zipBomb = o.optBoolean("zip_bomb", false),
+            archiveMalformed = o.optBoolean("archive_malformed", false),
+            emulatorChecksMin =
+                if (o.has("emulator_checks_min")) o.getInt("emulator_checks_min") else null,
+            antivirusChecksMin =
+                if (o.has("antivirus_checks_min")) o.getInt("antivirus_checks_min") else null
         )
     } catch (_: Exception) {
         null

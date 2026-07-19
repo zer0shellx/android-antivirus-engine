@@ -35,7 +35,9 @@ data class DeepEvidence(
     /** Components, permissions and flags from the compiled manifest. */
     val components: ComponentEvidence = ComponentEvidence.NONE,
     /** Imported/exported symbols from bundled native libraries. */
-    val native: NativeEvidence = NativeEvidence.NONE
+    val native: NativeEvidence = NativeEvidence.NONE,
+    /** Packing, obfuscation, hidden payloads and archive abuse. */
+    val evasion: EvasionEvidence = EvasionEvidence.NONE
 ) {
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
@@ -62,6 +64,9 @@ object ApkInspector {
     private const val MAX_NATIVE_LIBS = 6
     private const val MAX_NATIVE_BYTES = 32L * 1024 * 1024
 
+    /** Enough to identify dex, ELF and zip headers. Nothing more is needed. */
+    private const val MAGIC_BYTES = 8
+
     fun inspect(apk: File): DeepEvidence = try {
         val body = ZipFile(apk).use { zip -> collect(zip) }
         // Read in its own pass: the certificate lives in META-INF and is worth
@@ -84,6 +89,7 @@ object ApkInspector {
         var components = ComponentEvidence.NONE
         var native = NativeEvidence.NONE
         var nativeParsed = 0
+        val archive = mutableListOf<ArchiveEntryFacts>()
 
         val entries = zip.entries()
         while (entries.hasMoreElements() && entryCount < MAX_ENTRIES) {
@@ -91,6 +97,17 @@ object ApkInspector {
             entryCount++
             if (entry.isDirectory) continue
             val name = entry.name
+
+            // Recorded before anything is inflated. A zip bomb has to be caught
+            // from the header, since noticing it after decompression is noticing
+            // it too late.
+            archive += ArchiveEntryFacts(
+                name = name,
+                size = entry.size,
+                compressedSize = entry.compressedSize,
+                magic = if (EvasionAnalyzer.wantsMagic(name, entry.size)) readMagic(zip, entry)
+                else ByteArray(0)
+            )
 
             when {
                 name.startsWith("classes") && name.endsWith(".dex") -> {
@@ -161,9 +178,24 @@ object ApkInspector {
             // rather than a second read of every dex.
             ioc = IocExtractor.extract(strings),
             components = components,
-            native = native
+            native = native,
+            evasion = EvasionAnalyzer.analyze(archive, strings)
         )
     }
+
+    /**
+     * First few bytes of an entry, or empty when they cannot be read.
+     *
+     * Reading the header does not inflate the entry, so this stays cheap even on
+     * an archive that claims a huge uncompressed size.
+     */
+    private fun readMagic(zip: ZipFile, entry: java.util.zip.ZipEntry): ByteArray = runCatching {
+        zip.getInputStream(entry).use { input ->
+            val buf = ByteArray(MAGIC_BYTES)
+            val read = input.read(buf)
+            if (read <= 0) ByteArray(0) else buf.copyOf(read)
+        }
+    }.getOrDefault(ByteArray(0))
 
     /**
      * Shannon entropy in bits per byte, 0..8.

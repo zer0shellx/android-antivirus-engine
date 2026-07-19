@@ -77,6 +77,15 @@ CONDITIONS = {
     # ELF dynamic symbol facts from bundled native libraries.
     "native_imports_any",
     "native_imports_all",
+    # Anti-evasion: what the APK does to make analysis fail.
+    "obfuscation_score_above",
+    "packer_detected",
+    "hidden_payload",
+    "hidden_payload_format",
+    "zip_bomb",
+    "archive_malformed",
+    "emulator_checks_min",
+    "antivirus_checks_min",
 }
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
@@ -170,7 +179,7 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         return "exported_unprotected_type must be activity, service, receiver or provider"
 
     for key in ("ioc_ips_min", "ioc_suspicious_tld_min", "ioc_cleartext_urls_min",
-                "exported_unprotected_min"):
+                "exported_unprotected_min", "emulator_checks_min", "antivirus_checks_min"):
         value = rule.get(key)
         if value is not None and (not isinstance(value, int) or value < 1):
             return f"{key} must be a positive integer"
@@ -178,6 +187,23 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     days = rule.get("cert_validity_days_below")
     if days is not None and not (0 < int(days) <= 36500):
         return "cert_validity_days_below must be within 1..36500"
+
+    obfuscation = rule.get("obfuscation_score_above")
+    if obfuscation is not None and not (0 <= int(obfuscation) <= 100):
+        return "obfuscation_score_above must be within 0..100"
+
+    payload_format = rule.get("hidden_payload_format")
+    if payload_format is not None and payload_format not in {"dex", "elf", "zip"}:
+        return "hidden_payload_format must be dex, elf or zip"
+
+    # Minification is on by default in Android release builds, so most of the
+    # Play Store scores high here. Alone this would accuse the entire ecosystem
+    # of a build setting; it is a qualifier on other evidence, not a finding.
+    if rule.get("obfuscation_score_above") is not None and len(CONDITIONS & rule.keys()) == 1:
+        return (
+            "obfuscation_score_above alone would match most release builds -- "
+            "combine it with another condition"
+        )
 
     # A self-signed certificate is the norm on Android, not a finding. Scoring it
     # alone would flag essentially every app on the device.

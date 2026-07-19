@@ -150,6 +150,7 @@ object ScanOrchestrator {
             ioc = deep.ioc,
             components = deep.components,
             native = deep.native,
+            evasion = deep.evasion,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete
