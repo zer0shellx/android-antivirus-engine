@@ -32,7 +32,10 @@ data class ScanEvidence(
     val signerChanged: Boolean = false,
 
     /** Network and filesystem indicators recovered from the strings. */
-    val ioc: IocEvidence = IocEvidence.NONE
+    val ioc: IocEvidence = IocEvidence.NONE,
+
+    /** What the compiled manifest declares. See [ComponentEvidence]. */
+    val components: ComponentEvidence = ComponentEvidence.NONE
 )
 
 /**
@@ -87,7 +90,21 @@ data class Rule(
     /** At least this many plain-HTTP URLs are embedded. */
     val iocCleartextUrlsMin: Int? = null,
     /** The app embeds a cryptocurrency wallet address. */
-    val iocCryptoAddress: Boolean = false
+    val iocCryptoAddress: Boolean = false,
+
+    // ---- component conditions ----
+    /** At least this many components are exported with no permission guard. */
+    val exportedUnprotectedMin: Int? = null,
+    /** The app declares a component of this type that is exported and unguarded. */
+    val exportedUnprotectedType: String? = null,
+    /** The app is marked debuggable -- shipped with debugging left on. */
+    val manifestDebuggable: Boolean = false,
+    /** The manifest permits cleartext HTTP app-wide. */
+    val manifestCleartext: Boolean = false,
+    /** Declares a deep-link scheme, e.g. an app claiming http/https links. */
+    val deepLinkSchemeAny: List<String> = emptyList(),
+    /** Registers a receiver for at least this many broadcast actions. */
+    val receiverActionsAny: List<String> = emptyList()
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -198,6 +215,37 @@ object RuleEngine {
             matched += addr
         }
 
+        // ---- manifest components ----
+        // Each requires a parsed manifest: an unreadable one told us nothing,
+        // and must not read as "no exported components".
+        val comp = e.components
+        rule.exportedUnprotectedMin?.let {
+            if (!comp.complete || comp.exportedUnprotected.size < it) return null
+            matched += comp.exportedUnprotected.take(3).map { c -> "${c.type} ${c.name}" }
+        }
+        rule.exportedUnprotectedType?.let { type ->
+            if (!comp.complete) return null
+            val hit = comp.exportedUnprotected.firstOrNull { c -> c.type == type } ?: return null
+            matched += "${hit.type} ${hit.name}"
+        }
+        if (rule.manifestDebuggable && !(comp.complete && comp.debuggable)) return null
+        if (rule.manifestCleartext && !(comp.complete && comp.usesCleartextTraffic == true)) return null
+        if (rule.deepLinkSchemeAny.isNotEmpty()) {
+            if (!comp.complete) return null
+            val hit = comp.deepLinkSchemes.firstOrNull { s ->
+                rule.deepLinkSchemeAny.any { it.equals(s, ignoreCase = true) }
+            } ?: return null
+            matched += "scheme: $hit"
+        }
+        if (rule.receiverActionsAny.isNotEmpty()) {
+            if (!comp.complete) return null
+            val allActions = comp.components.flatMap { it.actions }
+            val hit = allActions.firstOrNull { a ->
+                rule.receiverActionsAny.any { a.contains(it, ignoreCase = true) }
+            } ?: return null
+            matched += hit
+        }
+
         // A rule with no conditions would fire on everything.
         if (isEmpty(rule)) return null
 
@@ -232,5 +280,8 @@ object RuleEngine {
             r.certValidityDaysBelow == null && !r.signerChanged &&
             r.iocDomainsAny.isEmpty() && r.iocIpsMin == null &&
             r.iocSuspiciousTldMin == null && r.iocCleartextUrlsMin == null &&
-            !r.iocCryptoAddress
+            !r.iocCryptoAddress &&
+            r.exportedUnprotectedMin == null && r.exportedUnprotectedType == null &&
+            !r.manifestDebuggable && !r.manifestCleartext &&
+            r.deepLinkSchemeAny.isEmpty() && r.receiverActionsAny.isEmpty()
 }

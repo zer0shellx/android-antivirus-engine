@@ -86,15 +86,25 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   removed **88% of a naive extractor's output** (26 "domains" to 3) while keeping
   every real indicator. Version strings are separated from addresses by context,
   so `okhttp/3.12.0` is not reported as C2 infrastructure.
-- **17 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
+- **Compiled manifest parsing** (`deep/AxmlParser.kt`, `deep/ComponentAnalyzer.kt`):
+  `AndroidManifest.xml` inside an APK is binary XML, not text, so a normal parser
+  returns nothing. Parsing it directly means a **downloaded APK can be analysed
+  before it is installed** -- `PackageManager` only describes apps already on the
+  device. Recovers every activity, service, receiver and provider with its
+  exported state and permission guard, intent actions, deep-link schemes,
+  requested and custom permissions, debuggable and cleartext flags, and SDK
+  range. Export defaults follow Android's own rule: a component with an intent
+  filter and no explicit attribute *is* exported, which is the most common
+  accidental exposure in real apps.
+- **23 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
   `cert_expired`, `cert_weak_signature`, `cert_key_bits_below`,
   `cert_validity_days_below`, `signer_changed`, `ioc_domains_any`, `ioc_ips_min`,
-  `ioc_suspicious_tld_min`, `ioc_cleartext_urls_min`, `ioc_crypto_address`),
-  taking the rule set to 33.
+  `ioc_suspicious_tld_min`, `ioc_cleartext_urls_min`, `ioc_crypto_address`,
+  `exported_unprotected_min/type`, `manifest_debuggable`, `manifest_cleartext`,
+  `deep_link_scheme_any`, `receiver_actions_any`), taking the rule set to 39.
 
 Still open in static analysis: instruction-level decoding and call graphs,
-taint tracking from sources to sinks, full component/intent-filter analysis,
-IOC reputation lookup (extraction is done; scoring against a feed is not),
+taint tracking from sources to sinks, IOC reputation lookup (extraction is done; scoring against a feed is not),
 ELF parsing of native libraries, obfuscation and packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
 synced heuristic updates, and accuracy validation against clean and malicious
 corpora.
@@ -102,7 +112,7 @@ corpora.
 ### Config & quality
 - Settings screen: backend URL (needed for physical devices), risk threshold,
   device ID, quarantine vault, sync status.
-- 100 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
+- 115 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
   string and structural parsing, certificate and signer rules, rule fusion, verdicts, and result
   policy. 20 backend tests pass.
 - `signatures/import_bazaar.py` imported 13,325 real malware hashes from

@@ -91,7 +91,14 @@ object RuleDb {
                 if (o.has("ioc_suspicious_tld_min")) o.getInt("ioc_suspicious_tld_min") else null,
             iocCleartextUrlsMin =
                 if (o.has("ioc_cleartext_urls_min")) o.getInt("ioc_cleartext_urls_min") else null,
-            iocCryptoAddress = o.optBoolean("ioc_crypto_address", false)
+            iocCryptoAddress = o.optBoolean("ioc_crypto_address", false),
+            exportedUnprotectedMin =
+                if (o.has("exported_unprotected_min")) o.getInt("exported_unprotected_min") else null,
+            exportedUnprotectedType = o.optString("exported_unprotected_type").ifEmpty { null },
+            manifestDebuggable = o.optBoolean("manifest_debuggable", false),
+            manifestCleartext = o.optBoolean("manifest_cleartext", false),
+            deepLinkSchemeAny = strings(o.optJSONArray("deep_link_scheme_any")),
+            receiverActionsAny = strings(o.optJSONArray("receiver_actions_any"))
         )
     } catch (_: Exception) {
         null

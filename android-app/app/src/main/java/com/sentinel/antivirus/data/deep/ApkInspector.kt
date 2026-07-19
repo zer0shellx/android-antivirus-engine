@@ -31,7 +31,9 @@ data class DeepEvidence(
     /** What the signing certificate says about who built this. */
     val certificate: CertificateEvidence = CertificateEvidence.NONE,
     /** Network and filesystem indicators recovered from the strings. */
-    val ioc: IocEvidence = IocEvidence.NONE
+    val ioc: IocEvidence = IocEvidence.NONE,
+    /** Components, permissions and flags from the compiled manifest. */
+    val components: ComponentEvidence = ComponentEvidence.NONE
 ) {
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
@@ -75,6 +77,7 @@ object ApkInspector {
         var dexCount = 0
         var entryCount = 0
         var sawDex = false
+        var components = ComponentEvidence.NONE
 
         val entries = zip.entries()
         while (entries.hasMoreElements() && entryCount < MAX_ENTRIES) {
@@ -102,6 +105,15 @@ object ApkInspector {
                 name.startsWith("lib/") && name.endsWith(".so") -> {
                     nativeLibs.add(name.substringAfterLast('/'))
                 }
+
+                // The manifest is compiled binary XML, so a downloaded APK can
+                // only be understood by parsing it here -- PackageManager can
+                // describe installed apps, not a file the user just picked.
+                name == "AndroidManifest.xml" -> {
+                    runCatching { zip.getInputStream(entry).use { it.readBytes() } }
+                        .getOrNull()
+                        ?.let { components = ComponentAnalyzer.analyze(it) }
+                }
             }
 
             // Packers and encrypted payloads look like noise. Compressed data
@@ -128,7 +140,8 @@ object ApkInspector {
             apiCalls = apiCalls,
             // Derived from the strings we already hold, so this costs one pass
             // rather than a second read of every dex.
-            ioc = IocExtractor.extract(strings)
+            ioc = IocExtractor.extract(strings),
+            components = components
         )
     }
 

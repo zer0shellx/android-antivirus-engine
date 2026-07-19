@@ -148,6 +148,7 @@ object ScanOrchestrator {
             certificate = deep.certificate,
             signerChanged = signerChanged,
             ioc = deep.ioc,
+            components = deep.components,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete

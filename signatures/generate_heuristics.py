@@ -67,6 +67,13 @@ CONDITIONS = {
     "ioc_suspicious_tld_min",
     "ioc_cleartext_urls_min",
     "ioc_crypto_address",
+    # Compiled-manifest component facts.
+    "exported_unprotected_min",
+    "exported_unprotected_type",
+    "manifest_debuggable",
+    "manifest_cleartext",
+    "deep_link_scheme_any",
+    "receiver_actions_any",
 }
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
@@ -136,6 +143,8 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         "api_calls_all",
         "api_calls_any",
         "ioc_domains_any",
+        "deep_link_scheme_any",
+        "receiver_actions_any",
     ):
         value = rule.get(key)
         if value is not None and (not isinstance(value, list) or not value):
@@ -149,7 +158,14 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     if bits is not None and not (0 < int(bits) <= 16384):
         return "cert_key_bits_below must be a sensible key length"
 
-    for key in ("ioc_ips_min", "ioc_suspicious_tld_min", "ioc_cleartext_urls_min"):
+    component_type = rule.get("exported_unprotected_type")
+    if component_type is not None and component_type not in {
+        "activity", "service", "receiver", "provider"
+    }:
+        return "exported_unprotected_type must be activity, service, receiver or provider"
+
+    for key in ("ioc_ips_min", "ioc_suspicious_tld_min", "ioc_cleartext_urls_min",
+                "exported_unprotected_min"):
         value = rule.get(key)
         if value is not None and (not isinstance(value, int) or value < 1):
             return f"{key} must be a positive integer"

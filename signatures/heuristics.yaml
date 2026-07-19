@@ -40,7 +40,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 3
+version: 4
 
 rules:
   - id: SMS_INTERCEPTION
@@ -507,3 +507,82 @@ rules:
       modifiable by anyone on the network path. Common in older apps and not
       malicious by itself, but it is a real weakness worth surfacing.
     ioc_cleartext_urls_min: 2
+
+  # ---------------------------------------------------------------------------
+  # Component rules, from the compiled manifest.
+  #
+  # The manifest declares what an app exposes to the rest of the device. Reading
+  # it directly means a downloaded APK can be judged before it is installed --
+  # which is the only moment the answer is actually useful.
+  # ---------------------------------------------------------------------------
+
+  - id: DEBUGGABLE_RELEASE
+    name: "Shipped with debugging enabled"
+    category: pua
+    severity: medium
+    score: 25
+    description: >
+      The manifest sets debuggable, so any app or user with adb can attach a
+      debugger, read memory and inspect traffic. Build tooling clears this for
+      release builds, so its presence means either a mistake or a build that was
+      never meant to leave a developer's machine.
+    manifest_debuggable: true
+
+  - id: MANIFEST_CLEARTEXT_ALLOWED
+    name: "Permits unencrypted network traffic"
+    category: pua
+    severity: low
+    score: 10
+    description: >
+      Sets usesCleartextTraffic, allowing plain HTTP app-wide. Anything sent is
+      readable and modifiable by anyone on the network path. Common in older
+      apps, but a genuine weakness worth surfacing.
+    manifest_cleartext: true
+
+  - id: EXPORTED_PROVIDER_UNGUARDED
+    name: "Content provider exposed with no permission"
+    category: pua
+    severity: medium
+    score: 25
+    description: >
+      A content provider is reachable by any app on the device with nothing
+      checking the caller. Providers front data, so an unguarded one can mean
+      another app reading this app's files or database directly.
+    exported_unprotected_type: "provider"
+
+  - id: EXPORTED_SURFACE_WIDE
+    name: "Several components exposed without permission checks"
+    category: pua
+    severity: medium
+    score: 20
+    description: >
+      Three or more activities, services, receivers or providers are exported
+      with no permission guard. Individually these are usually oversights; at
+      this count it is a broad attack surface any installed app can reach.
+    exported_unprotected_min: 3
+
+  - id: WEB_DEEP_LINK_HIJACK
+    name: "Claims web links and can control the screen"
+    category: trojan
+    severity: high
+    score: 35
+    description: >
+      Registers for http or https links while also holding accessibility or
+      overlay capability. That combination lets an app intercept a tapped link
+      and present its own screen in place of the real site.
+    deep_link_scheme_any: ["http", "https"]
+    permissions_any: ["Accessibility", "Overlay"]
+
+  - id: BOOT_PERSISTENCE_RECEIVER
+    name: "Starts itself when the device boots"
+    category: trojan
+    severity: medium
+    score: 20
+    description: >
+      Registers a receiver for boot completion, so it runs again after every
+      restart without the user opening it. Legitimate for alarms and sync;
+      combined with other indicators it is how malware survives a reboot.
+    receiver_actions_any:
+      - "BOOT_COMPLETED"
+      - "QUICKBOOT_POWERON"
+      - "MY_PACKAGE_REPLACED"
