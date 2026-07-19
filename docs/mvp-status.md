@@ -60,11 +60,41 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   findings and includes the score and reasons. Privacy-first: hashes and metadata only.
 - Server-rendered admin dashboard for device status and detection logs.
 
+### Static analysis depth
+- **Certificate and signer analysis** (`deep/CertificateAnalyzer.kt`): parses the
+  v1 signature block from META-INF and reports signer fingerprint (SHA-256 of the
+  DER certificate), subject/issuer, self-signed status, Android debug key,
+  expiry, validity span, key algorithm and size, and weak (MD5/SHA-1) signature
+  algorithms.
+- **Signer-change detection** (`deep/SignerRegistry.kt`): remembers the
+  fingerprint per package. Android refuses an update signed by a different key,
+  so a changed signer means the app was replaced rather than updated -- the shape
+  of a trojanised copy arriving from outside a store. A first sighting is never
+  reported as a change.
+- **Structural DEX analysis** (`deep/DexAnalyzer.kt`): resolves the method
+  reference table (`method_ids` -> `type_ids` -> `string_ids`) into the API calls
+  the code actually links against, excluding classes the app defines itself.
+  This is materially stronger than string matching: a string proves characters
+  appear in the file, an API call proves the code calls it. Demonstrated on a
+  pair of synthetic DEX files where the string rule produces both a false
+  positive and a miss, while the structural rule is correct on both.
+- **11 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
+  `cert_expired`, `cert_weak_signature`, `cert_key_bits_below`,
+  `cert_validity_days_below`, `signer_changed`), taking the rule set to 27.
+
+Still open in static analysis: instruction-level decoding and call graphs,
+taint tracking from sources to sinks, full component/intent-filter analysis,
+structured IOC extraction, ELF parsing of native libraries, obfuscation and
+packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
+synced heuristic updates, and accuracy validation against clean and malicious
+corpora.
+
 ### Config & quality
 - Settings screen: backend URL (needed for physical devices), risk threshold,
   device ID, quarantine vault, sync status.
-- 58 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
-  parsing, rule fusion, verdicts, and result policy. 20 backend tests pass.
+- 79 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
+  string and structural parsing, certificate and signer rules, rule fusion, verdicts, and result
+  policy. 20 backend tests pass.
 - `signatures/import_bazaar.py` imported 13,325 real malware hashes from
   MalwareBazaar, taking the database past the PDF's 10,000+ target.
 

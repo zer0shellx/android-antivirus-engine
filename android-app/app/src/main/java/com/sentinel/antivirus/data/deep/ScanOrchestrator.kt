@@ -133,8 +133,20 @@ object ScanOrchestrator {
 
         // 5. Worth a proper look: open it up.
         val deep = ApkInspector.inspect(File(path))
+
+        // A signer change means the app was replaced, not updated -- Android
+        // refuses same-key updates otherwise. Compare before recording, or the
+        // baseline overwrites the very thing we are testing against.
+        val signerChanged = SignerRegistry.hasChanged(
+            ctx, app.pkg, deep.certificate.fingerprintSha256
+        )
+        SignerRegistry.remember(ctx, app.pkg, deep.certificate.fingerprintSha256)
+
         val full = manifestEvidence(app, deepComplete = deep.complete).copy(
             strings = deep.strings,
+            apiCalls = deep.apiCalls,
+            certificate = deep.certificate,
+            signerChanged = signerChanged,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete

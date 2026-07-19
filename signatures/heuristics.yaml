@@ -20,6 +20,19 @@
 #   native_libs_min   at least N lib/*.so entries
 #   installer_unknown installed from outside a known store
 #   exported_unprotected  has an exported component with no permission guard
+#   api_calls_all     every method is in the DEX method reference table
+#   api_calls_any     at least one is
+#   cert_debug        signed with Android's debug key
+#   cert_expired      certificate is past its validity
+#   cert_self_signed  subject == issuer (normal on Android; never use alone)
+#   cert_weak_signature   certificate signed with MD5 or SHA-1
+#   cert_key_bits_below   signing key shorter than N bits
+#   cert_validity_days_below  certificate valid for fewer than N days
+#   signer_changed    package was previously signed by a different key
+#
+# api_calls_* are stronger evidence than strings_*: a string only proves the
+# characters appear somewhere in the file, while an API call is resolved from
+# the method reference table and proves the code links against it.
 #
 # score: contribution when the rule fires. The verdict engine sums fired rules;
 #   >= 70 is HIGH_RISK, >= 30 is SUSPICIOUS. Scores never reach 100 -- that is
@@ -27,7 +40,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 1
+version: 2
 
 rules:
   - id: SMS_INTERCEPTION
@@ -255,3 +268,163 @@ rules:
       calling. Usually a bug rather than malice, but it is attack surface on the
       device either way.
     exported_unprotected: true
+
+  # ---------------------------------------------------------------------------
+  # Certificate and signer rules.
+  #
+  # The signing certificate is the closest thing Android has to an identity:
+  # the OS refuses to update an app unless the new build carries the same key.
+  # These read the certificate as fact, and none of them convict alone.
+  # ---------------------------------------------------------------------------
+
+  - id: SIGNER_CHANGED
+    name: "Signing key changed since we last saw this app"
+    category: trojan
+    severity: high
+    score: 45
+    description: >
+      This package was previously signed by a different key. Android refuses to
+      update an app with a mismatched signer, so the app was not updated -- it
+      was removed and replaced. This is what a trojanised copy of a real app
+      looks like when it arrives from outside a store.
+    signer_changed: true
+
+  - id: DEBUG_CERTIFICATE
+    name: "Signed with a debug certificate"
+    category: pua
+    severity: medium
+    score: 25
+    description: >
+      Signed with Android's debug key, which is generated automatically for
+      development and is not secret. Anyone can produce an app with this signer,
+      so it establishes no identity at all. No app distributed for real use
+      should carry it.
+    cert_debug: true
+
+  - id: WEAK_CERTIFICATE_SIGNATURE
+    name: "Certificate uses a broken hash algorithm"
+    category: pua
+    severity: medium
+    score: 20
+    description: >
+      The certificate is signed with MD5 or SHA-1. Both are broken for collision
+      resistance, meaning a second certificate with the same signature can be
+      constructed. Modern build tooling has not produced these for years.
+    cert_weak_signature: true
+
+  - id: SHORT_LIVED_CERTIFICATE
+    name: "Certificate valid for an unusually short period"
+    category: pua
+    severity: low
+    score: 15
+    description: >
+      Android release keys are conventionally valid for decades, because an
+      expired key can never ship an update again. A certificate valid for under
+      a year suggests a throwaway key generated for a single build.
+    cert_validity_days_below: 365
+
+  - id: WEAK_SIGNING_KEY
+    name: "Signing key below modern strength"
+    category: pua
+    severity: low
+    score: 15
+    description: >
+      An RSA key shorter than 2048 bits. Not directly exploitable on a phone,
+      but no current toolchain generates one, so it points at an old or
+      hand-rolled build process.
+    cert_key_bits_below: 2048
+
+  # ---------------------------------------------------------------------------
+  # Structural API rules.
+  #
+  # These read the DEX method reference table, so a hit means the app genuinely
+  # links against the API. That is stronger than the string rules above, which
+  # only prove the characters appear somewhere in the file.
+  # ---------------------------------------------------------------------------
+
+  - id: API_SMS_SEND_STRUCTURAL
+    name: "Calls the SMS sending API directly"
+    category: trojan
+    severity: high
+    score: 40
+    description: >
+      The code links against SmsManager's send methods, confirmed from the DEX
+      method table rather than inferred from a string. Combined with SMS
+      permission this is the sending half of an OTP stealer.
+    permissions_all: ["SMS"]
+    api_calls_any:
+      - "Landroid/telephony/SmsManager;->sendTextMessage"
+      - "Landroid/telephony/SmsManager;->sendMultipartTextMessage"
+      - "Landroid/telephony/SmsManager;->sendDataMessage"
+
+  - id: API_REFLECTION_INVOKE
+    name: "Invokes methods by reflection"
+    category: trojan
+    severity: medium
+    score: 25
+    description: >
+      Calls Method.invoke or Class.forName, resolved structurally. Reflection is
+      common in legitimate libraries, so this scores low alone -- its value is in
+      combining with a class loader, where together they hide what the app runs.
+    api_calls_any:
+      - "Ljava/lang/reflect/Method;->invoke"
+      - "Ljava/lang/Class;->forName"
+      - "Ljava/lang/Class;->getDeclaredMethod"
+
+  - id: API_DYNAMIC_LOADER_STRUCTURAL
+    name: "Loads external code through a class loader"
+    category: trojan
+    severity: high
+    score: 35
+    description: >
+      Links against DexClassLoader, PathClassLoader or InMemoryDexClassLoader.
+      This defeats hash-based detection entirely: the scanned file is harmless
+      and the payload arrives afterwards, so nothing we fingerprinted is what
+      actually runs.
+    api_calls_any:
+      - "Ldalvik/system/DexClassLoader;"
+      - "Ldalvik/system/InMemoryDexClassLoader;"
+      - "Ldalvik/system/BaseDexClassLoader;"
+
+  - id: API_RUNTIME_EXEC
+    name: "Executes shell commands"
+    category: trojan
+    severity: high
+    score: 35
+    description: >
+      Calls Runtime.exec or builds a ProcessBuilder. An ordinary app has no
+      reason to spawn a shell; malware uses it to run su, drop payloads, or
+      probe the device.
+    api_calls_any:
+      - "Ljava/lang/Runtime;->exec"
+      - "Ljava/lang/ProcessBuilder;->start"
+
+  - id: API_CRYPTO_WITH_LOADER
+    name: "Decrypts data and loads code at runtime"
+    category: trojan
+    severity: high
+    score: 40
+    description: >
+      Uses a cipher and a class loader together. That is the shape of a packed
+      dropper: the real payload ships encrypted so static analysis sees nothing,
+      is decrypted in memory, then loaded and executed.
+    api_calls_all:
+      - "Ljavax/crypto/Cipher;->doFinal"
+    api_calls_any:
+      - "Ldalvik/system/DexClassLoader;"
+      - "Ldalvik/system/InMemoryDexClassLoader;"
+
+  - id: API_ACCESSIBILITY_CONTROL
+    name: "Drives the screen through the accessibility API"
+    category: spyware
+    severity: high
+    score: 40
+    description: >
+      Links against the accessibility methods that read window content and
+      dispatch synthetic gestures. Legitimate for assistive tools; for anything
+      else it is full read-and-control of every screen, including banking apps.
+    permissions_all: ["Accessibility"]
+    api_calls_any:
+      - "Landroid/accessibilityservice/AccessibilityService;->performGlobalAction"
+      - "Landroid/accessibilityservice/AccessibilityService;->dispatchGesture"
+      - "Landroid/view/accessibility/AccessibilityNodeInfo;->getText"

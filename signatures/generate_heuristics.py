@@ -49,6 +49,18 @@ CONDITIONS = {
     "native_libs_min",
     "installer_unknown",
     "exported_unprotected",
+    # Structural: resolved from the DEX method reference table, so a hit proves
+    # the app links against the API rather than merely mentioning the name.
+    "api_calls_all",
+    "api_calls_any",
+    # Signing certificate facts.
+    "cert_debug",
+    "cert_expired",
+    "cert_self_signed",
+    "cert_weak_signature",
+    "cert_key_bits_below",
+    "cert_validity_days_below",
+    "signer_changed",
 }
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
@@ -110,7 +122,14 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     if not conditions:
         return "no conditions -- this rule would fire on every app installed"
 
-    for key in ("permissions_all", "permissions_any", "strings_all", "strings_any"):
+    for key in (
+        "permissions_all",
+        "permissions_any",
+        "strings_all",
+        "strings_any",
+        "api_calls_all",
+        "api_calls_any",
+    ):
         value = rule.get(key)
         if value is not None and (not isinstance(value, list) or not value):
             return f"{key} must be a non-empty list"
@@ -118,6 +137,22 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     entropy = rule.get("entropy_above")
     if entropy is not None and not (0 < float(entropy) <= 8):
         return "entropy_above must be within 0..8 (Shannon bits per byte)"
+
+    bits = rule.get("cert_key_bits_below")
+    if bits is not None and not (0 < int(bits) <= 16384):
+        return "cert_key_bits_below must be a sensible key length"
+
+    days = rule.get("cert_validity_days_below")
+    if days is not None and not (0 < int(days) <= 36500):
+        return "cert_validity_days_below must be within 1..36500"
+
+    # A self-signed certificate is the norm on Android, not a finding. Scoring it
+    # alone would flag essentially every app on the device.
+    if rule.get("cert_self_signed") and len(CONDITIONS & rule.keys()) == 1:
+        return (
+            "cert_self_signed alone would match almost every Android app -- "
+            "combine it with another condition"
+        )
 
     if len(rule["description"].strip()) < 40:
         return "description too short -- a rule must explain why it accuses an app"

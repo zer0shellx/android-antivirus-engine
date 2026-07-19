@@ -25,7 +25,11 @@ data class DeepEvidence(
     val dexCount: Int,
     val entryCount: Int,
     /** False when the APK could not be opened or held no readable DEX. */
-    val complete: Boolean
+    val complete: Boolean,
+    /** Methods the code links against, resolved from the DEX reference tables. */
+    val apiCalls: Set<String> = emptySet(),
+    /** What the signing certificate says about who built this. */
+    val certificate: CertificateEvidence = CertificateEvidence.NONE
 ) {
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
@@ -51,7 +55,10 @@ object ApkInspector {
     private const val ENTROPY_SAMPLE = 1024 * 1024
 
     fun inspect(apk: File): DeepEvidence = try {
-        ZipFile(apk).use { zip -> collect(zip) }
+        val body = ZipFile(apk).use { zip -> collect(zip) }
+        // Read in its own pass: the certificate lives in META-INF and is worth
+        // having even when the DEX walk fails, so one must not sink the other.
+        body.copy(certificate = CertificateAnalyzer.analyze(apk))
     } catch (_: Exception) {
         // Not a zip, truncated, or unreadable. We learned nothing.
         DeepEvidence.FAILED
@@ -59,6 +66,7 @@ object ApkInspector {
 
     private fun collect(zip: ZipFile): DeepEvidence {
         val strings = LinkedHashSet<String>()
+        val apiCalls = LinkedHashSet<String>()
         val nativeLibs = mutableListOf<String>()
         var maxEntropy = 0.0
         var entropyEntry: String? = null
@@ -83,6 +91,10 @@ object ApkInspector {
                     val extracted = DexStrings.extract(bytes)
                     if (extracted.isNotEmpty()) sawDex = true
                     strings.addAll(extracted)
+                    // The dex is already in memory; resolving its method table
+                    // here avoids reading and inflating the entry a second time.
+                    val structure = DexAnalyzer.analyze(bytes)
+                    if (structure.complete) apiCalls.addAll(structure.apiCalls)
                 }
 
                 name.startsWith("lib/") && name.endsWith(".so") -> {
@@ -110,7 +122,8 @@ object ApkInspector {
             highestEntropyEntry = entropyEntry,
             dexCount = dexCount,
             entryCount = entryCount,
-            complete = sawDex
+            complete = sawDex,
+            apiCalls = apiCalls
         )
     }
 

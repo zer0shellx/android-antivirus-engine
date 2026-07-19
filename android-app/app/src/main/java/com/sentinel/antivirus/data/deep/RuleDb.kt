@@ -74,7 +74,17 @@ object RuleDb {
             entropyAbove = if (o.has("entropy_above")) o.getDouble("entropy_above") else null,
             nativeLibsMin = if (o.has("native_libs_min")) o.getInt("native_libs_min") else null,
             installerUnknown = o.optBoolean("installer_unknown", false),
-            exportedUnprotected = o.optBoolean("exported_unprotected", false)
+            exportedUnprotected = o.optBoolean("exported_unprotected", false),
+            apiCallsAll = strings(o.optJSONArray("api_calls_all")),
+            apiCallsAny = strings(o.optJSONArray("api_calls_any")),
+            certDebug = o.optBoolean("cert_debug", false),
+            certExpired = o.optBoolean("cert_expired", false),
+            certSelfSigned = o.optBoolean("cert_self_signed", false),
+            certWeakSignature = o.optBoolean("cert_weak_signature", false),
+            certKeyBitsBelow = if (o.has("cert_key_bits_below")) o.getInt("cert_key_bits_below") else null,
+            certValidityDaysBelow =
+                if (o.has("cert_validity_days_below")) o.getLong("cert_validity_days_below") else null,
+            signerChanged = o.optBoolean("signer_changed", false)
         )
     } catch (_: Exception) {
         null

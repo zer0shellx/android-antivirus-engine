@@ -15,7 +15,21 @@ data class ScanEvidence(
     val maxEntropy: Double = 0.0,
     val installerUnknown: Boolean = false,
     val hasUnprotectedExported: Boolean = false,
-    val deepComplete: Boolean = false
+    val deepComplete: Boolean = false,
+
+    /**
+     * Methods the code actually links against, from the DEX reference table.
+     *
+     * Distinct from [strings] and far stronger: a string match means the
+     * characters appear somewhere, an API call means the app genuinely calls it.
+     */
+    val apiCalls: Set<String> = emptySet(),
+
+    /** What the signing certificate says. See [CertificateEvidence]. */
+    val certificate: CertificateEvidence = CertificateEvidence.NONE,
+
+    /** This package was previously signed by a different key. */
+    val signerChanged: Boolean = false
 )
 
 /**
@@ -41,10 +55,34 @@ data class Rule(
     val entropyAbove: Double? = null,
     val nativeLibsMin: Int? = null,
     val installerUnknown: Boolean = false,
-    val exportedUnprotected: Boolean = false
+    val exportedUnprotected: Boolean = false,
+
+    /** Every one of these APIs must be called. Structural, not string matching. */
+    val apiCallsAll: List<String> = emptyList(),
+    /** At least one of these APIs must be called. */
+    val apiCallsAny: List<String> = emptyList(),
+
+    // ---- certificate conditions ----
+    val certDebug: Boolean = false,
+    val certExpired: Boolean = false,
+    val certSelfSigned: Boolean = false,
+    val certWeakSignature: Boolean = false,
+    /** Fires when the key is *below* this bit length. 2048 is the modern RSA floor. */
+    val certKeyBitsBelow: Int? = null,
+    /** Fires when the certificate's validity span is shorter than this. */
+    val certValidityDaysBelow: Long? = null,
+    /** The package was previously signed by a different key. */
+    val signerChanged: Boolean = false
 ) {
-    /** True when this rule reads DEX strings, and so needs a complete deep scan. */
-    val needsDeepScan: Boolean get() = stringsAll.isNotEmpty() || stringsAny.isNotEmpty()
+    /**
+     * True when this rule needs the APK opened and its code read.
+     *
+     * Certificate conditions are excluded on purpose: the certificate is read
+     * from the archive's META-INF, which does not require a complete DEX walk.
+     */
+    val needsDeepScan: Boolean
+        get() = stringsAll.isNotEmpty() || stringsAny.isNotEmpty() ||
+            apiCallsAll.isNotEmpty() || apiCallsAny.isNotEmpty()
 }
 
 /** A rule that fired, and why. The reasons are shown to the user verbatim. */
@@ -90,10 +128,40 @@ object RuleEngine {
             matched += hits
         }
 
+        // API calls are structural: the method is in the DEX reference table, so
+        // the app genuinely links against it rather than merely mentioning it.
+        if (rule.apiCallsAll.isNotEmpty()) {
+            val hits = rule.apiCallsAll.mapNotNull { needle -> findApi(e, needle) }
+            if (hits.size != rule.apiCallsAll.size) return null
+            matched += hits
+        }
+        if (rule.apiCallsAny.isNotEmpty()) {
+            val hits = rule.apiCallsAny.mapNotNull { needle -> findApi(e, needle) }
+            if (hits.isEmpty()) return null
+            matched += hits
+        }
+
         rule.entropyAbove?.let { if (e.maxEntropy < it) return null }
         rule.nativeLibsMin?.let { if (e.nativeLibCount < it) return null }
         if (rule.installerUnknown && !e.installerUnknown) return null
         if (rule.exportedUnprotected && !e.hasUnprotectedExported) return null
+
+        // ---- certificate ----
+        // Each check also requires the certificate to have been read: an APK
+        // whose signature block is unreadable must not satisfy "not expired".
+        val cert = e.certificate
+        if (rule.certDebug && !(cert.complete && cert.debugCertificate)) return null
+        if (rule.certExpired && !(cert.complete && cert.expired)) return null
+        if (rule.certSelfSigned && !(cert.complete && cert.selfSigned)) return null
+        if (rule.certWeakSignature && !(cert.complete && cert.weakSignatureAlgorithm)) return null
+        rule.certKeyBitsBelow?.let {
+            // keySizeBits == 0 means "unknown", which is not the same as "small".
+            if (!cert.complete || cert.keySizeBits <= 0 || cert.keySizeBits >= it) return null
+        }
+        rule.certValidityDaysBelow?.let {
+            if (!cert.complete || cert.validityDays <= 0 || cert.validityDays >= it) return null
+        }
+        if (rule.signerChanged && !e.signerChanged) return null
 
         // A rule with no conditions would fire on everything.
         if (isEmpty(rule)) return null
@@ -106,9 +174,18 @@ object RuleEngine {
         return e.strings.firstOrNull { it.lowercase().contains(lower) }
     }
 
+    private fun findApi(e: ScanEvidence, needle: String): String? {
+        val lower = needle.lowercase()
+        return e.apiCalls.firstOrNull { it.lowercase().contains(lower) }
+    }
+
     private fun isEmpty(r: Rule): Boolean =
         r.permissionsAll.isEmpty() && r.permissionsAny.isEmpty() &&
             r.stringsAll.isEmpty() && r.stringsAny.isEmpty() &&
+            r.apiCallsAll.isEmpty() && r.apiCallsAny.isEmpty() &&
             r.entropyAbove == null && r.nativeLibsMin == null &&
-            !r.installerUnknown && !r.exportedUnprotected
+            !r.installerUnknown && !r.exportedUnprotected &&
+            !r.certDebug && !r.certExpired && !r.certSelfSigned &&
+            !r.certWeakSignature && r.certKeyBitsBelow == null &&
+            r.certValidityDaysBelow == null && !r.signerChanged
 }

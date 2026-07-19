@@ -63,6 +63,29 @@ internal object DexStrings {
         return out
     }
 
+    /**
+     * The string table **by index**, which the structural analysis needs.
+     *
+     * [extract] returns a deduplicated set, which is right for "does this string
+     * appear anywhere" but useless for resolving a reference: the DEX tables
+     * address strings by position, so index 412 must still be index 412.
+     * A null entry means that slot could not be read.
+     */
+    fun stringTable(bytes: ByteArray, limit: Int = MAX_STRINGS): List<String?> {
+        if (!isDex(bytes)) return emptyList()
+
+        val count = readU4(bytes, STRING_IDS_SIZE_OFF).toInt()
+        val tableOff = readU4(bytes, STRING_IDS_OFF_OFF).toInt()
+        if (count <= 0 || count > MAX_STRINGS) return emptyList()
+        if (tableOff < HEADER_MIN || tableOff + count * 4L > bytes.size) return emptyList()
+
+        val n = minOf(count, limit)
+        return List(n) { i ->
+            val dataOff = readU4(bytes, tableOff + i * 4).toInt()
+            if (dataOff <= 0 || dataOff >= bytes.size) null else readStringData(bytes, dataOff)
+        }
+    }
+
     /** uleb128 length, then MUTF-8 bytes up to a NUL. */
     private fun readStringData(bytes: ByteArray, offset: Int): String? {
         var p = offset
