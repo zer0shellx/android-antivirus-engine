@@ -11,13 +11,16 @@ import com.sentinel.antivirus.data.RiskEngine
 import com.sentinel.antivirus.data.SampleData
 import com.sentinel.antivirus.data.ScanState
 import com.sentinel.antivirus.data.SignatureDb
+import com.sentinel.antivirus.data.deep.Verdict
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
 fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) {
     val comp = RiskEngine.computed()
     val app = comp.find { it.id == appId } ?: comp.first()
-    val riskColor = RiskEngine.riskColor(app.score)
+    val unified = app.analysisVerdict
+    val displayScore = unified?.score ?: app.score
+    val riskColor = RiskEngine.riskColor(displayScore)
     val pillText = 0xFF07121A.toInt()
 
     val root = col()
@@ -44,15 +47,15 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     val hero = row().apply { background = radialCard(riskColor, 0.13f, 20, alpha(riskColor, 0.33f), centerX = 0.8f) }
     hero.pad(20, 20, 20, 20)
     val heroLp = LinearLayout.LayoutParams(MP, WC).apply { setMargins(dp(18), dp(16), dp(18), 0) }
-    hero.addView(ring(112, 9, app.score.toFloat(), riskColor, app.score.toString(), 34, "RISK / 100", 9))
+    hero.addView(ring(112, 9, displayScore.toFloat(), riskColor, displayScore.toString(), 34, "RISK / 100", 9))
     val heroRight = col()
-    heroRight.addView(text(RiskEngine.riskLabel(app.score), 12, roboto(600), pillText).apply {
+    heroRight.addView(text(unified?.verdict?.name?.replace('_', ' ') ?: RiskEngine.riskLabel(displayScore), 12, roboto(600), pillText).apply {
         background = rounded(riskColor, 8)
         setPadding(dp(11), dp(4), dp(11), dp(4))
     })
-    val verdict = when {
-        app.score >= RiskEngine.threshold -> "Requests high-privilege permissions inconsistent with its category and matches known malicious patterns. Recommend uninstall."
-        app.score >= 30 -> "Some sensitive permissions detected. Review what this app can access."
+    val verdict = unified?.reasons?.take(2)?.joinToString(" ") ?: when {
+        displayScore >= RiskEngine.threshold -> "Requests high-privilege permissions. Recommend review or uninstall."
+        displayScore >= 30 -> "Some sensitive permissions were detected. Review what this app can access."
         else -> "Behaves within expected bounds for its category."
     }
     heroRight.add(text(verdict, 13, roboto(400), SUBTLE, lineHeightMul = 1.45f), MP, WC, top = dp(10))
@@ -60,7 +63,9 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     root.addView(hero, heroLp)
 
     // ---- remediation actions (flagged apps only) ----
-    val flagged = app.sig != null || app.score >= RiskEngine.threshold
+    val flagged = app.sig != null ||
+        unified?.verdict in setOf(Verdict.SUSPICIOUS, Verdict.HIGH_RISK, Verdict.MALICIOUS) ||
+        displayScore >= RiskEngine.threshold
     if (flagged) {
         val ignored = com.sentinel.antivirus.core.Prefs.isIgnored(app.id)
         val actions = row()
@@ -271,6 +276,24 @@ private fun detailSignature(ui: Ui, app: AppInfo, content: LinearLayout) = with(
 }
 
 private fun detailBehavior(ui: Ui, app: AppInfo, content: LinearLayout) = with(ui) {
+    val analysis = app.analysisVerdict
+    if (analysis != null) {
+        content.add(
+            text(
+                "${app.scanDepth?.name ?: "UNKNOWN"} analysis - ${analysis.verdict.name.replace('_', ' ')} - ${analysis.score}/100",
+                12, roboto(600), if (analysis.verdict == Verdict.CLEAN) GR else AM
+            ),
+            MP, WC, bottom = dp(8)
+        )
+        analysis.reasons.forEachIndexed { index, reason ->
+            val reasonView = text(reason, 12, roboto(400), SUBTLE, lineHeightMul = 1.4f).apply {
+                background = rounded(CARD_ALT, 10, BORDER_FAINT, 1)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            content.add(reasonView, MP, WC, top = if (index == 0) 0 else dp(6))
+        }
+        content.add(sectionLabel("Manifest risk indicators"), MP, WC, top = dp(16), bottom = dp(10))
+    }
     if (app.sig != null) {
         // The weights below are heuristics about how an app might behave. This
         // app's hash matched a known threat, which is a fact about what it is,

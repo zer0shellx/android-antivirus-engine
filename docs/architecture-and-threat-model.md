@@ -23,10 +23,10 @@ matches those hashes against a ~13k-entry signature bundle, encrypts matches int
 quarantine vault, and reports detection metadata to a backend. The backend stores that telemetry
 in SQLite and renders a server-side dashboard.
 
-Detection is **hash-signature matching**. A separate permission/behavior **risk score** ranks
-installed apps but never produces a detection on its own. There is **no real-time file-system
-monitor**: the app learns about a new package only from `ACTION_PACKAGE_ADDED`, which fires after
-the install completes, so it can detect but never prevent. These are deliberate scope decisions —
+Detection fuses **hash signatures** with static manifest, DEX-string, entropy, native-library, and
+multi-condition heuristic evidence. There is **no real-time file-system monitor**: the app learns
+about a package from post-install events, which fire after installation, so it can detect but
+never prevent. These are deliberate scope decisions —
 see `docs/mvp-status.md`.
 
 Security posture today is "demo-safe, not production-safe". Real and correctly implemented:
@@ -41,13 +41,15 @@ cleartext HTTP. See Sections 13–14.
 
 **Implemented and verified in code:**
 - Installed-app enumeration via `PackageManager` (`data/AppCatalog.kt`).
-- Full-device scan: hashes every installed APK and matches it (`data/DeviceScanner.kt`).
+- Full-device scan: adaptive fast/deep/cached analysis of every installed APK
+  (`data/DeviceScanner.kt`, `data/deep/ScanOrchestrator.kt`).
 - On-demand folder scan via Storage Access Framework (`data/StorageScanner.kt`).
 - Single-file scan with APK metadata parsing (`data/ApkScanner.kt`).
 - MD5 + SHA-256 hashing, single pass per file (`data/Hashing.kt`).
 - Hash-based signature matching, SHA-256 primary / MD5 fallback (`data/SignatureDb.kt`).
 - Permission + service risk scoring over real app data (`data/RiskEngine.kt`).
-- Post-install detection via `ACTION_PACKAGE_ADDED` (`service/PackageInstallReceiver.kt`).
+- Post-install/update deep analysis via `PackageInstallReceiver` → `PackageScanJobService`.
+- Explainable verdict fusion and de-duplicated local scan history.
 - AES-GCM encrypted quarantine using Android Keystore-backed keys (`data/Quarantine.kt`).
 - **ECDSA P-256 signature-bundle verification** (`data/BundleVerifier.kt`,
   `backend/app/infrastructure/signing.py`).
@@ -133,11 +135,11 @@ Android APIs directly.
 |---|---|---|
 | `core` | `Prefs.kt`, `Ui.kt`, `LinkScanner.kt` | SharedPreferences store; programmatic view DSL; offline URL heuristics |
 | `data` (models) | `Models.kt`, `SampleData.kt` | `AppInfo`, `Signature`, `SigMatch`, `ServiceInfo`, `Weight`; fallback dataset + scoring weights |
-| `data` (engine) | `Hashing.kt`, `SignatureDb.kt`, `RiskEngine.kt` | One-pass MD5+SHA-256; hash→signature index; weighted risk scoring |
+| `data` (engine) | `Hashing.kt`, `SignatureDb.kt`, `RiskEngine.kt`, `deep/` | Hash signatures; DEX/static rules; verdict fusion and caching |
 | `data` (sources) | `AppCatalog.kt`, `DeviceScanner.kt`, `ApkScanner.kt`, `StorageScanner.kt` | `PackageManager` enumeration; full-device, single-file and SAF-tree scans |
-| `data` (response) | `Quarantine.kt`, `ProtectionLog.kt` | AES-GCM vault + records; persistent protection event feed |
+| `data` (response) | `Quarantine.kt`, `ProtectionLog.kt`, `ScanHistory.kt`, `ScanResultProcessor.kt` | AES-GCM vault; persistent evidence; notification/telemetry policy |
 | `data` (network) | `Backend.kt`, `BundleVerifier.kt` | `HttpURLConnection` client (no Retrofit); ECDSA bundle verification |
-| `service` | `ProtectionService.kt`, `PackageInstallReceiver.kt`, `FloatingShieldService.kt` | Foreground service; post-install hashing; overlay link scanner |
+| `service` | `ProtectionService.kt`, `PackageInstallReceiver.kt`, `PackageScanJobService.kt`, `FloatingShieldService.kt` | Event trigger; durable post-install deep scan; overlay link scanner |
 | `ui` | `Navigator.kt`, `screens/`, `RingView.kt` | `Screen` graph + `Nav` interface; one builder function per screen |
 
 There is no DI framework and no wiring layer — `data/` objects are Kotlin `object` singletons,
@@ -154,9 +156,8 @@ unit-test, which is why `SignatureDb`/`RiskEngine` tests run against the compile
 - `android:allowBackup="false"` — quarantine records and the passcode hash are excluded from
   Android auto-backup. (The vault ciphertext is unreadable off-device regardless: its Keystore key
   is never backed up.)
-- `android:usesCleartextTraffic="true"` — plaintext HTTP allowed app-wide, commented in the
-  manifest itself as temporary for reaching the dev backend over `10.0.2.2`.
-- Only `MainActivity` is exported (launcher). Both services are `exported="false"`.
+- Release builds reject cleartext traffic; debug permits loopback development hosts only.
+- Only `MainActivity` is exported (launcher). Services are `exported="false"`.
 - `PackageInstallReceiver` is **registered at runtime** by `ProtectionService`, not in the
   manifest — `PACKAGE_ADDED` is not delivered to manifest-declared receivers on modern Android.
 
@@ -269,17 +270,17 @@ bundle is parsed.
 ### 7.2 Threat detection flow
 - `SignatureDb.match()` checks SHA-256 first (stronger identifier), MD5 only as a fallback,
   against pre-built hash maps. A match returns a `SigMatch` carrying which hash type matched.
-- `RiskEngine.scoreOf()` separately scores each app from `SampleData.WEIGHTS` (base 3, capped at
-  100). A signature match contributes +30. **The score never produces a detection by itself** —
-  it only ranks and colours the UI.
+- `ScanOrchestrator` applies manifest rules, selectively opens APKs for DEX/static inspection, and
+  caches unchanged SHA/rule-version results. `VerdictEngine` fuses the evidence; heuristics can
+  produce `SUSPICIOUS` or `HIGH_RISK`, while only a known hash produces `MALICIOUS`.
 
 ### 7.3 Post-install detection flow
 1. `ProtectionService` (foreground service) registers `PackageInstallReceiver` at runtime for
    `PACKAGE_ADDED` / `PACKAGE_REPLACED`.
-2. On receipt, the receiver calls `goAsync()` and moves to a worker thread — `onReceive` runs on
-   the main thread and blocking there is an ANR — then hashes the new APK and matches it.
-3. On a match: records a `ProtectionEvent`, posts a high-priority notification, and reports
-   telemetry with verdict `flagged`.
+2. The receiver only schedules `PackageScanJobService`; it performs no blocking work in
+   `onReceive`.
+3. The job refreshes package metadata and forces a deep static scan. `ScanResultProcessor`
+   persists evidence, de-duplicates findings, notifies, and reports actionable telemetry.
 4. **This is detection, not prevention.** `PACKAGE_ADDED` fires *after* the install completes, so
    the app is already on the device and able to run. The UI vocabulary reflects this: installs are
    "vetted", threats are "detected", never "blocked".
@@ -299,8 +300,8 @@ bundle is parsed.
 **Gap:** there is no restore path. A false positive can be deleted from the vault but not put back.
 
 ### 7.5 Telemetry reporting flow
-1. `Backend.reportDetection()` builds the `DetectionIn` payload (anonymous device UUID from
-   `Prefs.deviceId`, hashes, filename, signature metadata, verdict) and POSTs to `/telemetry`.
+1. `Backend.reportAnalysis()` builds the `DetectionIn` payload (anonymous device UUID from
+   `Prefs.deviceId`, hashes, engine type, score, reasons, verdict) and POSTs to `/telemetry`.
    Failures are swallowed and return `false` — **no retry, no queue**, so a failed POST is
    silently dropped and scans keep working offline.
 2. The device id is a **random UUID generated once and stored in SharedPreferences** — not
@@ -491,7 +492,7 @@ corroborated by the project's own `docs/clean-architecture.md` "Security Hardeni
 | Imported category/severity confidence | ~48% of MalwareBazaar rows are unnamed and fall back to `trojan`/`high`; the UI presents these guesses as fact | **Present — see Section 6** |
 | `dummy-*` hash validation bypass | Demo convenience doubles as a validation weak point | **Present by design — must be removed/gated before any non-demo deployment** |
 | NDK component | D2 specifies "Kotlin/Java + NDK"; there is no native code or `externalNativeBuild` | **Missing** |
-| Automated test coverage | 24 Android unit tests (`Hashing`, `SignatureDb`, `RiskEngine`, `LinkScanner`, `BundleVerifier`) + 9 backend tests. Scanners, quarantine, `AppCatalog` and all UI remain untested — they need an emulator or a `Context` the current design does not abstract | **Partial** |
+| Automated test coverage | 58 Android unit tests + 20 backend tests cover core hashing, signatures, DEX parsing, rules, verdicts, telemetry storage and update integrity. Android framework services, quarantine, `AppCatalog` and UI still need device tests | **Partial** |
 
 ---
 

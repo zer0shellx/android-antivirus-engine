@@ -1,6 +1,10 @@
 package com.sentinel.antivirus.data
 
-import java.io.File
+import android.content.Context
+import com.sentinel.antivirus.data.deep.ScanDepth
+import com.sentinel.antivirus.data.deep.ScanOrchestrator
+import com.sentinel.antivirus.data.deep.Verdict
+import com.sentinel.antivirus.data.deep.VerdictEngine
 
 /**
  * Result of one full-device signature scan.
@@ -10,7 +14,13 @@ import java.io.File
  * what the scan covered. [failed] is the rest, and the UI must surface it: a
  * failed scan is not a clean one.
  */
-data class ScanSummary(val hashed: Int, val matches: Int, val failed: Int) {
+data class ScanSummary(
+    val hashed: Int,
+    val matches: Int,
+    val suspicious: Int = 0,
+    val highRisk: Int = 0,
+    val failed: Int
+) {
     val attempted: Int get() = hashed + failed
 }
 
@@ -22,39 +32,36 @@ object DeviceScanner {
      * whole UI reflects the results. Blocking — run on a background thread;
      * [onProgress] fires before each app is hashed.
      */
-    fun run(onProgress: (index: Int, total: Int, app: AppInfo) -> Unit): ScanSummary {
+    fun run(
+        ctx: Context,
+        onProgress: (index: Int, total: Int, app: AppInfo) -> Unit
+    ): ScanSummary {
         val apps = AppCatalog.apps
         var hashed = 0
         var matches = 0
+        var suspicious = 0
+        var highRisk = 0
         var failed = 0
 
         apps.forEachIndexed { i, app ->
             onProgress(i, apps.size, app)
 
-            val path = app.srcDir
-            if (path == null) {
-                // No APK path (sample data, or the platform withheld it). We
-                // learned nothing about this app, so say so.
-                app.scanState = ScanState.FAILED
-                failed++
-                return@forEachIndexed
-            }
-
             try {
-                val hashes = Hashing.hash(File(path))
-                app.sha256 = hashes.sha256
-                val match = SignatureDb.match(hashes.md5, hashes.sha256)
-                app.sig = match
-                app.scanState = if (match != null) ScanState.MATCHED else ScanState.CLEAN
-                hashed++
-
-                if (match != null) {
-                    matches++
-                    // Fire-and-forget telemetry; scans keep working offline.
-                    // Ignored apps are still hashed but not reported.
-                    if (!com.sentinel.antivirus.core.Prefs.isIgnored(app.id)) {
-                        Backend.reportDetection(hashes.sha256, hashes.md5, app.pkg, match)
-                    }
+                val outcome = ScanOrchestrator.scan(ctx, app)
+                ScanResultProcessor.process(
+                    ctx,
+                    app,
+                    outcome,
+                    ScanTrigger.FULL_DEVICE,
+                    notifyUser = false
+                )
+                if (outcome.sha256 != null) hashed++
+                when (outcome.verdict.verdict) {
+                    Verdict.MALICIOUS -> matches++
+                    Verdict.HIGH_RISK -> highRisk++
+                    Verdict.SUSPICIOUS -> suspicious++
+                    Verdict.UNKNOWN -> failed++
+                    Verdict.CLEAN -> Unit
                 }
             } catch (_: Exception) {
                 // Unreadable APK, I/O error, permission denied. The app is
@@ -62,11 +69,25 @@ object DeviceScanner {
                 // a stale CLEAN from an earlier scan stand.
                 app.scanState = ScanState.FAILED
                 app.sha256 = null
+                app.md5 = null
                 app.sig = null
+                app.analysisVerdict = VerdictEngine.decide(
+                    signature = null,
+                    hits = emptyList(),
+                    scanCompleted = false,
+                    deepCompleted = false
+                )
+                app.scanDepth = ScanDepth.FAST
                 failed++
             }
         }
-        return ScanSummary(hashed = hashed, matches = matches, failed = failed)
+        return ScanSummary(
+            hashed = hashed,
+            matches = matches,
+            suspicious = suspicious,
+            highRisk = highRisk,
+            failed = failed
+        )
     }
 
     /**
@@ -98,6 +119,12 @@ object DeviceScanner {
                 match != null && app.sig == null -> {
                     app.sig = match
                     app.scanState = ScanState.MATCHED
+                    app.analysisVerdict = VerdictEngine.decide(
+                        signature = match,
+                        hits = app.analysisVerdict?.hits.orEmpty(),
+                        scanCompleted = true,
+                        deepCompleted = app.scanDepth == ScanDepth.DEEP
+                    )
                     newlyMatched.add(app)
                     if (!com.sentinel.antivirus.core.Prefs.isIgnored(app.id)) {
                         Backend.reportDetection(sha, null, app.pkg, match)
@@ -109,6 +136,7 @@ object DeviceScanner {
                 match == null && app.sig != null -> {
                     app.sig = null
                     app.scanState = ScanState.CLEAN
+                    app.analysisVerdict = null
                 }
             }
         }

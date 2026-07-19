@@ -21,9 +21,24 @@ enum class ScanDepth {
 data class ScanOutcome(
     val verdict: ScanVerdict,
     val depth: ScanDepth,
+    val md5: String?,
     val sha256: String?,
     val durationMs: Long
-)
+) {
+    /** Copy the unified result onto the catalog model consumed by the UI. */
+    fun applyTo(app: AppInfo) {
+        app.md5 = md5
+        app.sha256 = sha256
+        app.sig = verdict.signature
+        app.analysisVerdict = verdict
+        app.scanDepth = depth
+        app.scanState = when (verdict.verdict) {
+            Verdict.UNKNOWN -> com.sentinel.antivirus.data.ScanState.FAILED
+            Verdict.MALICIOUS -> com.sentinel.antivirus.data.ScanState.MATCHED
+            else -> com.sentinel.antivirus.data.ScanState.CLEAN
+        }
+    }
+}
 
 /**
  * Decides how much work each app deserves.
@@ -52,7 +67,12 @@ object ScanOrchestrator {
      */
     private const val DEEP_SCAN_TRIGGER = 15
 
-    fun scan(ctx: Context, app: AppInfo, force: Boolean = false): ScanOutcome {
+    fun scan(
+        ctx: Context,
+        app: AppInfo,
+        forceDeep: Boolean = false,
+        bypassCache: Boolean = false
+    ): ScanOutcome {
         val started = System.currentTimeMillis()
         SignatureDb.load(ctx)
         RuleDb.load(ctx)
@@ -60,7 +80,7 @@ object ScanOrchestrator {
         val path = app.srcDir
             ?: return ScanOutcome(
                 VerdictEngine.decide(null, emptyList(), scanCompleted = false, deepCompleted = false),
-                ScanDepth.FAST, null, System.currentTimeMillis() - started
+                ScanDepth.FAST, null, null, System.currentTimeMillis() - started
             )
 
         val hashes = try {
@@ -69,7 +89,7 @@ object ScanOrchestrator {
             // Unreadable APK. UNKNOWN, never CLEAN.
             return ScanOutcome(
                 VerdictEngine.decide(null, emptyList(), scanCompleted = false, deepCompleted = false),
-                ScanDepth.FAST, null, System.currentTimeMillis() - started
+                ScanDepth.FAST, null, null, System.currentTimeMillis() - started
             )
         }
 
@@ -78,13 +98,21 @@ object ScanOrchestrator {
         if (signature != null) {
             val verdict = VerdictEngine.decide(signature, emptyList(), scanCompleted = true, deepCompleted = false)
             ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
-            return ScanOutcome(verdict, ScanDepth.FAST, hashes.sha256, System.currentTimeMillis() - started)
+            return ScanOutcome(
+                verdict, ScanDepth.FAST, hashes.md5, hashes.sha256,
+                System.currentTimeMillis() - started
+            )
         }
 
         // 2. Same bytes, same rules as last time: the answer cannot have changed.
-        if (!force) {
+        // A forced deep scan must not accept an earlier manifest-only cached
+        // answer. Package events deliberately pay for fresh code inspection.
+        if (!bypassCache && !forceDeep) {
             ScanCache.get(ctx, app.pkg, hashes.sha256, RuleDb.version)?.let { cached ->
-                return ScanOutcome(cached, ScanDepth.CACHED, hashes.sha256, System.currentTimeMillis() - started)
+                return ScanOutcome(
+                    cached, ScanDepth.CACHED, hashes.md5, hashes.sha256,
+                    System.currentTimeMillis() - started
+                )
             }
         }
 
@@ -94,10 +122,13 @@ object ScanOrchestrator {
         val manifestScore = manifestHits.sumOf { it.rule.score }
 
         // 4. Nothing interesting? Do not spend seconds opening the APK.
-        if (manifestScore < DEEP_SCAN_TRIGGER) {
+        if (!forceDeep && manifestScore < DEEP_SCAN_TRIGGER) {
             val verdict = VerdictEngine.decide(null, manifestHits, scanCompleted = true, deepCompleted = false)
             ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
-            return ScanOutcome(verdict, ScanDepth.FAST, hashes.sha256, System.currentTimeMillis() - started)
+            return ScanOutcome(
+                verdict, ScanDepth.FAST, hashes.md5, hashes.sha256,
+                System.currentTimeMillis() - started
+            )
         }
 
         // 5. Worth a proper look: open it up.
@@ -115,7 +146,10 @@ object ScanOrchestrator {
         // the failure permanent until the app changed.
         if (deep.complete) ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
 
-        return ScanOutcome(verdict, ScanDepth.DEEP, hashes.sha256, System.currentTimeMillis() - started)
+        return ScanOutcome(
+            verdict, ScanDepth.DEEP, hashes.md5, hashes.sha256,
+            System.currentTimeMillis() - started
+        )
     }
 
     private fun manifestEvidence(app: AppInfo, deepComplete: Boolean) = ScanEvidence(

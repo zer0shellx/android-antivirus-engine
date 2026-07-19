@@ -35,10 +35,13 @@ export interface Detection {
   md5: string | null;
   sha256: string;
   file_name: string | null;
-  matched_hash_type: string;
+  matched_hash_type: "md5" | "sha256" | "none";
+  detection_method: "signature" | "heuristic";
   name: string;
   category: string;
   severity: string;
+  score: number;
+  reasons: string[];
   verdict: Verdict;
   reported_at: string;
 }

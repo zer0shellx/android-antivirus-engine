@@ -79,6 +79,8 @@ export function Detections({ detections }: { detections: Detection[] }) {
                 <tr>
                   <th>Threat</th>
                   <th>Severity</th>
+                  <th>Engine</th>
+                  <th>Score</th>
                   <th>Verdict</th>
                   <th>File</th>
                   <th>Device</th>
@@ -91,6 +93,8 @@ export function Detections({ detections }: { detections: Detection[] }) {
                   <tr key={d.id}>
                     <td>{d.name} <span style={{ color: "var(--faint)" }}>· {d.category}</span></td>
                     <td><span className={`chip sev-${d.severity}`}>{d.severity}</span></td>
+                    <td>{d.detection_method}</td>
+                    <td className="mono" title={d.reasons.join("\n")}>{d.score}/100</td>
                     <td><span className={`chip v-${d.verdict}`}>{d.verdict}</span></td>
                     <td className="mono">{d.file_name ?? "—"}</td>
                     <td className="mono" title={d.device_id}>{d.device_id.slice(0, 8)}…</td>

@@ -14,16 +14,18 @@ Real-Time Threat Detection & Response Platform." The Android app is the
 - MD5 + SHA-256 hashing in a single pass (`Hashing`).
 - Local signature database (`SignatureDb`) loaded from bundled
   `assets/signatures.json`, matching by SHA-256 then MD5.
-- On-demand full-device scan: hashes every installed APK and matches it against
-  the database, updating the whole UI (`DeviceScanner`, Scan screen).
+- On-demand full-device scan: routes every installed APK through `ScanOrchestrator` for hash,
+  manifest, adaptive deep analysis, explainable verdict fusion, and cached unchanged results.
 - APK file scanner: pick any file, hash it, parse APK metadata, match it
   (an EICAR test file detects end-to-end) (`ApkScanner`, APK screen).
 - Storage scanner: walk a user-granted folder tree (SAF) hashing every
   APK/DEX/JAR/archive and matching each (`StorageScanner`, Storage screen).
-- Real-time protection: a foreground service registers a `PACKAGE_ADDED`
-  receiver that hashes each newly installed app, notifies on a match, and
-  records the event (`ProtectionService`, `PackageInstallReceiver`,
-  `ProtectionLog`, Protection screen).
+- Real-time protection: a foreground service registers `PACKAGE_ADDED` and
+  `PACKAGE_REPLACED`. The receiver schedules `PackageScanJobService`, which
+  forces a deep static pass, persists de-duplicated evidence, notifies on
+  suspicious/high-risk/malicious verdicts, and reports explainable telemetry.
+- Deep static engine: DEX string extraction, entropy measurement, native-library inventory,
+  YAML-generated multi-condition rules, verdict fusion, and a SHA/rule-version result cache.
 
 ### Response
 - Encrypted quarantine vault using AES-GCM with an Android Keystore key
@@ -54,17 +56,15 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   refuse cleartext outright; the debug variant permits it only to loopback
   (`10.0.2.2`, `localhost`, `127.0.0.1`) so the emulator can reach a dev
   backend. `usesCleartextTraffic="true"` is gone.
-- Detection telemetry to the backend (`POST /telemetry`) with the exact
-  `DetectionIn` schema, a stable anonymous device UUID, and real verdicts
-  (quarantined / flagged). Privacy-first: hashes and metadata only.
+- Detection telemetry to the backend (`POST /telemetry`) distinguishes signature from heuristic
+  findings and includes the score and reasons. Privacy-first: hashes and metadata only.
 - Server-rendered admin dashboard for device status and detection logs.
 
 ### Config & quality
 - Settings screen: backend URL (needed for physical devices), risk threshold,
   device ID, quarantine vault, sync status.
-- 24 JUnit unit tests: `Hashing`, `SignatureDb`, `RiskEngine`, `LinkScanner`,
-  and `BundleVerifier` (which pins the Python↔Java signature format by
-  verifying a real backend-produced signature). 9 backend tests.
+- 58 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
+  parsing, rule fusion, verdicts, and result policy. 20 backend tests pass.
 - `signatures/import_bazaar.py` imported 13,325 real malware hashes from
   MalwareBazaar, taking the database past the PDF's 10,000+ target.
 
@@ -127,7 +127,7 @@ configuration, update policies, key rotation, verification and hardening.
 
 Stretch goals (all unstarted, as expected):
 
-- Behavioral heuristics beyond permissions; on-device ML (TFLite) zero-day model.
+- Dynamic runtime behavior monitoring; on-device ML (TFLite) zero-day model.
 - VPN-based network protection; multi-tenant fleet management; anti-tamper self-protection; XDR
   feed integration; AV-TEST certification readiness.
 

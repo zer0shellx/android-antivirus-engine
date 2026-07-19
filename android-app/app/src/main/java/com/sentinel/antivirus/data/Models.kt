@@ -1,5 +1,8 @@
 package com.sentinel.antivirus.data
 
+import com.sentinel.antivirus.data.deep.ScanDepth
+import com.sentinel.antivirus.data.deep.ScanVerdict
+
 /** A declared (foreground) service inside an installed application. */
 data class ServiceInfo(
     val name: String,
@@ -82,6 +85,15 @@ data class AppInfo(
 
     /** Real SHA-256 of the APK, computed by the full-device scan. */
     var sha256: String? = null
+
+    /** Real MD5 retained for telemetry when this scan produces a finding. */
+    var md5: String? = null
+
+    /** Unified signature + heuristic answer from the most recent scan. */
+    var analysisVerdict: ScanVerdict? = null
+
+    /** Whether the answer came from a fast, deep, or cached analysis. */
+    var scanDepth: ScanDepth? = null
 
     /**
      * What the last scan established. Never infer this from [sig] being null —

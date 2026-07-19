@@ -132,7 +132,7 @@ backend's `signatures` table uses it as PRIMARY KEY), and writes the identical b
 `keygen.py` creates an ECDSA **P-256** keypair: private → `backend/signing_key.pem` (gitignored),
 public → `assets/signing_key.pub` (compiled into the APK).
 
-P-256, not Ed25519: the platform JCA only gained Ed25519 at API 33, and `minSdk` is 24.
+P-256, not Ed25519: the platform JCA only gained Ed25519 at API 33, and `minSdk` is 28.
 
 ### Step 3: Backend starts
 
@@ -144,20 +144,29 @@ P-256, not Ed25519: the platform JCA only gained Ed25519 at API 33, and `minSdk`
 `SignatureDb.load()` parses the bundled asset, then lets a previously synced bundle in `filesDir`
 override it if its version is `>=`. Runs on a background thread from `MainActivity.onCreate`.
 
-### Step 5: User scans
+### Step 5: A scan starts
 
-Three ways in, all ending at `Hashing.hash()` → `SignatureDb.match()`:
+Four ways in, all producing the same explainable verdict:
 
 | Screen | Class | What it scans |
 |---|---|---|
 | Scan | `DeviceScanner` | every installed app's APK |
 | Storage | `StorageScanner` | a user-granted folder tree (SAF), ≤500 files, iterative walk |
 | APK | `ApkScanner` | one picked file, plus APK metadata if valid |
+| Install/update | `PackageScanJobService` | one newly installed or replaced package, always deep |
 
-### Step 6: Matching
+`DeviceScanner` calls `ScanOrchestrator`: known hashes stop as `MALICIOUS`; unchanged APK/rule
+pairs use the cache; manifest-risk candidates receive DEX/static inspection. Package events force
+the deep pass because only one new artifact is involved.
+
+### Step 6: Matching and evidence fusion
 
 `SignatureDb.match()` looks up SHA-256, then MD5, in pre-built hash maps. A hit returns a
 `SigMatch` (name, category, severity, which hash matched).
+
+Without a signature hit, `RuleEngine` evaluates manifest permissions, exported services, installer
+source, DEX strings, entropy, and native-library count. `VerdictEngine` combines the rule hits into
+`CLEAN`, `SUSPICIOUS`, or `HIGH_RISK`; only a known hash can produce `MALICIOUS`.
 
 ### Step 7: Quarantine
 
@@ -171,8 +180,9 @@ quarantine action.
 
 ### Step 8: Telemetry
 
-`Backend.reportDetection()` POSTs hashes + metadata (never content) with an anonymous per-install
-UUID. Failures are swallowed — no retry, no queue — so scans keep working offline.
+`Backend.reportAnalysis()` POSTs hashes + metadata (never content) with an anonymous per-install
+UUID. It explicitly labels the engine as `signature` or `heuristic` and includes score + reasons.
+Failures are swallowed — no retry, no queue — so scans keep working offline.
 
 ### Step 9: Backend stores it
 
@@ -314,8 +324,8 @@ normal user-installed APK.
 
 The honest ceiling at that tier:
 
-- `PACKAGE_ADDED` tells us about a new app **after** the install completes. We hash it and alert.
-  We never prevent it.
+- `PACKAGE_ADDED` / `PACKAGE_REPLACED` tell us about an app **after** installation. We schedule a
+  durable deep static scan and alert from its explainable verdict. We never prevent installation.
 - We cannot touch another app's APK in `/data/app/`, so we cannot auto-quarantine an installed app
   — remediation is an `ACTION_DELETE` intent the user confirms.
 - A file picked via `GetContent` is read-only, so quarantine vaults an encrypted **copy**.

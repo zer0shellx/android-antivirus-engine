@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
+import com.sentinel.antivirus.data.deep.ScanVerdict
+import com.sentinel.antivirus.data.deep.Verdict
 
 /**
  * Raises threat notifications, from wherever a detection happens — a new
@@ -38,6 +40,34 @@ object ThreatNotifier {
             .setContentTitle("Threat detected: $appName")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+
+        post(context, appName.hashCode(), notification)
+    }
+
+    /** Notify for explainable heuristic findings as well as confirmed signatures. */
+    fun notifyAnalysis(context: Context, appName: String, result: ScanVerdict) {
+        if (result.verdict == Verdict.MALICIOUS && result.signature != null) {
+            notifyThreat(context, appName, result.signature.name)
+            return
+        }
+
+        ensureChannel(context)
+        val title = when (result.verdict) {
+            Verdict.SUSPICIOUS -> "Suspicious app: $appName"
+            Verdict.HIGH_RISK -> "High-risk app: $appName"
+            else -> "Security finding: $appName"
+        }
+        val reason = result.reasons.firstOrNull() ?: "Security rules found risky behavior."
+        val message = "Risk score ${result.score}/100. $reason Review the app before continuing to use it."
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openApp(context))

@@ -107,6 +107,42 @@ object AppCatalog {
     }
 
     /**
+     * Return fresh metadata for one installed package and update the shared
+     * catalog. A package event can arrive before the UI has ever loaded, so the
+     * first call performs normal device enumeration rather than replacing the
+     * catalog with a one-item list.
+     */
+    @Synchronized
+    fun refreshPackage(ctx: Context, packageName: String): AppInfo? {
+        if (!loadedFromDevice) load(ctx)
+
+        val pm = ctx.packageManager
+        val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_SERVICES
+        val pkg = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, flags)
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        if (pkg.applicationInfo == null || !isRelevant(pm, pkg)) return null
+
+        val fresh = toAppInfo(pm, pkg)
+        val current = if (loadedFromDevice) apps else emptyList()
+        apps = if (current.any { it.pkg == packageName }) {
+            current.map { if (it.pkg == packageName) fresh else it }
+        } else {
+            current + fresh
+        }
+        loadedFromDevice = true
+        enumerationFailed = false
+        return fresh
+    }
+
+    /**
      * Enumeration failed, so the UI stays functional on sample data — but with
      * every [SigMatch] stripped. The samples carry demo matches for previews,
      * and showing those on a real device would claim a threat in an app that

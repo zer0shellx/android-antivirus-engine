@@ -31,9 +31,12 @@ class TelemetryServiceTests(unittest.TestCase):
                 sha256="a" * 64,
                 file_name="eicar.txt",
                 matched_hash_type="sha256",
+                detection_method="signature",
                 name="EICAR-Test-File",
                 category="test",
                 severity="info",
+                score=100,
+                reasons=["Known hash"],
                 verdict="quarantined",
                 reported_at=datetime.now(timezone.utc),
             )

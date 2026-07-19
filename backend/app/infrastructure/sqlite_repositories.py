@@ -48,9 +48,12 @@ CREATE TABLE IF NOT EXISTS detections (
     sha256 TEXT NOT NULL,
     file_name TEXT,
     matched_hash_type TEXT NOT NULL DEFAULT 'sha256',
+    detection_method TEXT NOT NULL DEFAULT 'signature',
     name TEXT NOT NULL,
     category TEXT NOT NULL,
     severity TEXT NOT NULL,
+    score INTEGER NOT NULL DEFAULT 100,
+    reasons_json TEXT NOT NULL DEFAULT '[]',
     verdict TEXT NOT NULL,
     reported_at TEXT NOT NULL
 );
@@ -193,18 +196,21 @@ class SQLiteStore:
         with self._connect() as conn:
             cur = conn.execute(
                 "INSERT INTO detections "
-                "(device_id, md5, sha256, file_name, matched_hash_type, "
-                "name, category, severity, verdict, reported_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(device_id, md5, sha256, file_name, matched_hash_type, detection_method, "
+                "name, category, severity, score, reasons_json, verdict, reported_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     detection.device_id,
                     detection.md5,
                     detection.sha256,
                     detection.file_name,
                     detection.matched_hash_type,
+                    detection.detection_method,
                     detection.name,
                     detection.category,
                     detection.severity,
+                    detection.score,
+                    json.dumps(detection.reasons),
                     detection.verdict,
                     detection.reported_at.isoformat(),
                 ),
@@ -214,8 +220,8 @@ class SQLiteStore:
     def recent(self, limit: int) -> list[DetectionRecord]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, device_id, md5, sha256, file_name, matched_hash_type, "
-                "name, category, severity, verdict, reported_at "
+                "SELECT id, device_id, md5, sha256, file_name, matched_hash_type, detection_method, "
+                "name, category, severity, score, reasons_json, verdict, reported_at "
                 "FROM detections ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
@@ -227,9 +233,12 @@ class SQLiteStore:
                     sha256=row["sha256"],
                     file_name=row["file_name"],
                     matched_hash_type=row["matched_hash_type"],
+                    detection_method=row["detection_method"],
                     name=row["name"],
                     category=row["category"],
                     severity=row["severity"],
+                    score=row["score"],
+                    reasons=json.loads(row["reasons_json"]),
                     verdict=row["verdict"],
                     reported_at=datetime.fromisoformat(row["reported_at"]),
                 )
@@ -298,6 +307,19 @@ class SQLiteStore:
             conn.execute(
                 "ALTER TABLE detections "
                 "ADD COLUMN matched_hash_type TEXT NOT NULL DEFAULT 'sha256'"
+            )
+        if detection_columns and "detection_method" not in detection_columns:
+            conn.execute(
+                "ALTER TABLE detections "
+                "ADD COLUMN detection_method TEXT NOT NULL DEFAULT 'signature'"
+            )
+        if detection_columns and "score" not in detection_columns:
+            conn.execute(
+                "ALTER TABLE detections ADD COLUMN score INTEGER NOT NULL DEFAULT 100"
+            )
+        if detection_columns and "reasons_json" not in detection_columns:
+            conn.execute(
+                "ALTER TABLE detections ADD COLUMN reasons_json TEXT NOT NULL DEFAULT '[]'"
             )
 
     def _columns(self, conn: sqlite3.Connection, table: str) -> set[str]:

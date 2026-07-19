@@ -82,16 +82,15 @@ fun scanScreen(ui: Ui, nav: Nav): View = with(ui) {
         if (AppCatalog.loadedFromDevice) {
             // Real scan: hash every installed APK against the signature DB.
             Thread {
-                val summary = DeviceScanner.run { i, total, app ->
+                val summary = DeviceScanner.run(ctx) { i, total, app ->
                     ringView.post {
                         val p = if (total == 0) 100 else (i * 100 / total)
                         ringView.progress = p.toFloat()
                         pctText.text = "$p%"
-                        statusText.text = "Hashing ${app.pkg}"
+                        statusText.text = "Analyzing ${app.pkg}"
                     }
                 }
                 ringView.post {
-                    val rescored = RiskEngine.computed()
                     ringView.progress = 100f
                     pctText.text = "100%"
                     // Report what was actually hashed, not what was attempted,
@@ -100,7 +99,7 @@ fun scanScreen(ui: Ui, nav: Nav): View = with(ui) {
                     statusText.text = "Scan complete · ${summary.hashed} of ${summary.attempted} apps hashed"
                     summaryText.text = buildString {
                         append("${summary.matches} signature matches · ")
-                        append("${RiskEngine.highRisk(rescored).size} high-risk apps")
+                        append("${summary.highRisk} high-risk · ${summary.suspicious} suspicious")
                         if (summary.failed > 0) append(" · ${summary.failed} could not be scanned")
                     }
                     summaryText.setTextColor(if (summary.failed > 0) AM else TEXT)

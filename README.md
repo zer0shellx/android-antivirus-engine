@@ -55,8 +55,12 @@ project could have.
   unchanged sync costs 59 bytes instead of 2.5 MB. Deltas are signed like full bundles.
 - **HTTPS enforced**: release builds refuse cleartext outright; the debug build permits it only to
   a loopback dev backend.
-- Post-install detection: each newly installed app is hashed and checked automatically.
-- Behavior-based risk scoring over real permission/service data (ranks apps; never detects alone).
+- Post-install/update detection: package events schedule a durable background job that performs
+  signature, manifest, DEX-string, entropy, native-library, and multi-condition heuristic checks.
+- Unified explainable verdicts (`UNKNOWN`, `CLEAN`, `SUSPICIOUS`, `HIGH_RISK`, `MALICIOUS`) with
+  persistent de-duplicated history, scores, rule hits, and human-readable reasons.
+- Adaptive full-device analysis: every app gets hash + manifest checks; risky candidates receive a
+  deep code pass, while unchanged results are cached to control battery cost.
 - Encrypted quarantine using AES-GCM and Android Keystore.
 - Detection telemetry with hashes and metadata only, never file contents.
 - FastAPI backend for signatures, telemetry, device status, and dashboard.
@@ -268,15 +272,15 @@ Full mapping: [docs/mvp-status.md](docs/mvp-status.md). Threat model and STRIDE 
 
 ## Verification
 
-Backend tests (9):
+Backend tests (20):
 
 ```powershell
 cd backend
 .venv/Scripts/python.exe -m unittest discover -s tests
 ```
 
-Android unit tests (24 — hashing, signature matching, risk scoring, link heuristics, bundle
-verification):
+Android unit tests (58 — hashing, signature matching, risk scoring, link heuristics, bundle
+verification, DEX parsing, heuristic fusion, and result policy):
 
 ```powershell
 cd android-app

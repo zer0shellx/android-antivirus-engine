@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 Verdict = Literal["quarantined", "flagged", "ignored"]
+DetectionMethod = Literal["signature", "heuristic"]
 
 
 @dataclass(frozen=True)
@@ -48,9 +49,12 @@ class Detection:
     sha256: str
     file_name: str | None
     matched_hash_type: str
+    detection_method: DetectionMethod
     name: str
     category: str
     severity: str
+    score: int
+    reasons: list[str]
     verdict: Verdict
     reported_at: datetime
 

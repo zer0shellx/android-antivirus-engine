@@ -2,6 +2,8 @@ package com.sentinel.antivirus.data
 
 import android.content.Context
 import com.sentinel.antivirus.core.Prefs
+import com.sentinel.antivirus.data.deep.ScanOutcome
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -144,7 +146,7 @@ object Backend {
         fileName: String?,
         match: SigMatch,
         verdict: String = "flagged"
-    ): Boolean = try {
+    ): Boolean {
         val payload = JSONObject()
             .put("device_id", Prefs.deviceId)
             .put("sha256", sha256)
@@ -156,6 +158,31 @@ object Backend {
             .put("severity", match.severity)
             .put("verdict", verdict)
 
+        return postTelemetry(payload)
+    }
+
+    /** Report a signature or heuristic verdict without mislabelling heuristics as hash matches. */
+    fun reportAnalysis(app: AppInfo, outcome: ScanOutcome, severity: String): Boolean {
+        val signature = outcome.verdict.signature
+        val strongestRule = outcome.verdict.hits.firstOrNull()?.rule
+        val payload = JSONObject()
+            .put("device_id", Prefs.deviceId)
+            .put("sha256", outcome.sha256 ?: return false)
+            .put("md5", outcome.md5 ?: JSONObject.NULL)
+            .put("file_name", app.pkg)
+            .put("matched_hash_type", signature?.matchedHashType ?: "none")
+            .put("detection_method", if (signature != null) "signature" else "heuristic")
+            .put("name", signature?.name ?: strongestRule?.name ?: "Heuristic finding")
+            .put("category", signature?.category ?: strongestRule?.category ?: "heuristic")
+            .put("severity", signature?.severity ?: strongestRule?.severity ?: severity)
+            .put("score", outcome.verdict.score)
+            .put("reasons", JSONArray(outcome.verdict.reasons.take(20)))
+            .put("verdict", "flagged")
+
+        return postTelemetry(payload)
+    }
+
+    private fun postTelemetry(payload: JSONObject): Boolean = try {
         val conn = open("POST", "${Prefs.backendUrl}/telemetry")
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")

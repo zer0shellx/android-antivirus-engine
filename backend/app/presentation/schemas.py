@@ -16,10 +16,13 @@ class DetectionIn(BaseModel):
     md5: str | None = None
     sha256: str
     file_name: str | None = Field(default=None, max_length=512)
-    matched_hash_type: Literal["md5", "sha256"] = "sha256"
+    matched_hash_type: Literal["md5", "sha256", "none"] = "sha256"
+    detection_method: Literal["signature", "heuristic"] = "signature"
     name: str = Field(..., min_length=1, max_length=256)
     category: str = Field(..., min_length=1, max_length=64)
     severity: str = Field(..., min_length=1, max_length=32)
+    score: int = Field(default=100, ge=0, le=100)
+    reasons: list[str] = Field(default_factory=list, max_length=20)
     verdict: Literal["quarantined", "flagged", "ignored"] = "quarantined"
 
     @field_validator("sha256")
