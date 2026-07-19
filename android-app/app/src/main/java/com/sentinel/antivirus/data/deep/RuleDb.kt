@@ -98,7 +98,9 @@ object RuleDb {
             manifestDebuggable = o.optBoolean("manifest_debuggable", false),
             manifestCleartext = o.optBoolean("manifest_cleartext", false),
             deepLinkSchemeAny = strings(o.optJSONArray("deep_link_scheme_any")),
-            receiverActionsAny = strings(o.optJSONArray("receiver_actions_any"))
+            receiverActionsAny = strings(o.optJSONArray("receiver_actions_any")),
+            nativeImportsAny = strings(o.optJSONArray("native_imports_any")),
+            nativeImportsAll = strings(o.optJSONArray("native_imports_all"))
         )
     } catch (_: Exception) {
         null

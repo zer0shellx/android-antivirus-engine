@@ -33,7 +33,9 @@ data class DeepEvidence(
     /** Network and filesystem indicators recovered from the strings. */
     val ioc: IocEvidence = IocEvidence.NONE,
     /** Components, permissions and flags from the compiled manifest. */
-    val components: ComponentEvidence = ComponentEvidence.NONE
+    val components: ComponentEvidence = ComponentEvidence.NONE,
+    /** Imported/exported symbols from bundled native libraries. */
+    val native: NativeEvidence = NativeEvidence.NONE
 ) {
     companion object {
         /** Nothing was learned. Callers must treat this as unknown, not clean. */
@@ -57,6 +59,8 @@ object ApkInspector {
     private const val MAX_DEX_BYTES = 64 * 1024 * 1024
     private const val MAX_DEX_FILES = 16
     private const val ENTROPY_SAMPLE = 1024 * 1024
+    private const val MAX_NATIVE_LIBS = 6
+    private const val MAX_NATIVE_BYTES = 32L * 1024 * 1024
 
     fun inspect(apk: File): DeepEvidence = try {
         val body = ZipFile(apk).use { zip -> collect(zip) }
@@ -78,6 +82,8 @@ object ApkInspector {
         var entryCount = 0
         var sawDex = false
         var components = ComponentEvidence.NONE
+        var native = NativeEvidence.NONE
+        var nativeParsed = 0
 
         val entries = zip.entries()
         while (entries.hasMoreElements() && entryCount < MAX_ENTRIES) {
@@ -104,6 +110,19 @@ object ApkInspector {
 
                 name.startsWith("lib/") && name.endsWith(".so") -> {
                     nativeLibs.add(name.substringAfterLast('/'))
+                    // An APK ships the same library once per ABI, so parsing
+                    // every copy repeats identical work for no new evidence.
+                    if (nativeParsed < MAX_NATIVE_LIBS && entry.size <= MAX_NATIVE_BYTES) {
+                        runCatching { zip.getInputStream(entry).use { it.readBytes() } }
+                            .getOrNull()
+                            ?.let {
+                                val parsed = ElfAnalyzer.analyze(it)
+                                if (parsed.complete) {
+                                    native += parsed
+                                    nativeParsed++
+                                }
+                            }
+                    }
                 }
 
                 // The manifest is compiled binary XML, so a downloaded APK can
@@ -141,7 +160,8 @@ object ApkInspector {
             // Derived from the strings we already hold, so this costs one pass
             // rather than a second read of every dex.
             ioc = IocExtractor.extract(strings),
-            components = components
+            components = components,
+            native = native
         )
     }
 

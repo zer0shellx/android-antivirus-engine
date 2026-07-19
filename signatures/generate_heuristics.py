@@ -74,6 +74,9 @@ CONDITIONS = {
     "manifest_cleartext",
     "deep_link_scheme_any",
     "receiver_actions_any",
+    # ELF dynamic symbol facts from bundled native libraries.
+    "native_imports_any",
+    "native_imports_all",
 }
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
@@ -145,6 +148,8 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         "ioc_domains_any",
         "deep_link_scheme_any",
         "receiver_actions_any",
+        "native_imports_any",
+        "native_imports_all",
     ):
         value = rule.get(key)
         if value is not None and (not isinstance(value, list) or not value):

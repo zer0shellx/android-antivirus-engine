@@ -35,7 +35,10 @@ data class ScanEvidence(
     val ioc: IocEvidence = IocEvidence.NONE,
 
     /** What the compiled manifest declares. See [ComponentEvidence]. */
-    val components: ComponentEvidence = ComponentEvidence.NONE
+    val components: ComponentEvidence = ComponentEvidence.NONE,
+
+    /** Symbols and dependencies from bundled native libraries. */
+    val native: NativeEvidence = NativeEvidence.NONE
 )
 
 /**
@@ -104,7 +107,13 @@ data class Rule(
     /** Declares a deep-link scheme, e.g. an app claiming http/https links. */
     val deepLinkSchemeAny: List<String> = emptyList(),
     /** Registers a receiver for at least this many broadcast actions. */
-    val receiverActionsAny: List<String> = emptyList()
+    val receiverActionsAny: List<String> = emptyList(),
+
+    // ---- native code conditions ----
+    /** A bundled .so imports at least one of these functions. */
+    val nativeImportsAny: List<String> = emptyList(),
+    /** A bundled .so imports every one of these. */
+    val nativeImportsAll: List<String> = emptyList()
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -237,6 +246,19 @@ object RuleEngine {
             } ?: return null
             matched += "scheme: $hit"
         }
+        // ---- native code ----
+        // Requires a parsed ELF: a library we could not read is opaque, not safe.
+        if (rule.nativeImportsAny.isNotEmpty()) {
+            if (!e.native.complete) return null
+            val hit = rule.nativeImportsAny.firstOrNull { e.native.imports(it) } ?: return null
+            matched += "native: $hit"
+        }
+        if (rule.nativeImportsAll.isNotEmpty()) {
+            if (!e.native.complete) return null
+            if (!rule.nativeImportsAll.all { e.native.imports(it) }) return null
+            matched += rule.nativeImportsAll.take(3).map { "native: $it" }
+        }
+
         if (rule.receiverActionsAny.isNotEmpty()) {
             if (!comp.complete) return null
             val allActions = comp.components.flatMap { it.actions }
@@ -283,5 +305,6 @@ object RuleEngine {
             !r.iocCryptoAddress &&
             r.exportedUnprotectedMin == null && r.exportedUnprotectedType == null &&
             !r.manifestDebuggable && !r.manifestCleartext &&
-            r.deepLinkSchemeAny.isEmpty() && r.receiverActionsAny.isEmpty()
+            r.deepLinkSchemeAny.isEmpty() && r.receiverActionsAny.isEmpty() &&
+            r.nativeImportsAny.isEmpty() && r.nativeImportsAll.isEmpty()
 }

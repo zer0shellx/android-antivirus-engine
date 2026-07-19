@@ -96,23 +96,32 @@ Real-Time Threat Detection & Response Platform." The Android app is the
   range. Export defaults follow Android's own rule: a component with an intent
   filter and no explicit attribute *is* exported, which is the most common
   accidental exposure in real apps.
-- **23 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
+- **Native library analysis** (`deep/ElfAnalyzer.kt`): parses bundled `.so`
+  files and recovers imported and exported symbols, linked libraries and
+  architecture from the ELF dynamic symbol table. Native code is the blind spot
+  of a Java-level scanner -- `loadLibrary` hands control to machine code no DEX
+  analysis can see -- and the dynamic symbol table is the one thing an ELF must
+  publish in the clear, so it survives obfuscation that defeats everything else.
+  Handles 32- and 64-bit and both endiannesses, since an APK ships one library
+  per ABI.
+- **28 new rules** covering those facts (`api_calls_all/any`, `cert_debug`,
   `cert_expired`, `cert_weak_signature`, `cert_key_bits_below`,
   `cert_validity_days_below`, `signer_changed`, `ioc_domains_any`, `ioc_ips_min`,
   `ioc_suspicious_tld_min`, `ioc_cleartext_urls_min`, `ioc_crypto_address`,
   `exported_unprotected_min/type`, `manifest_debuggable`, `manifest_cleartext`,
-  `deep_link_scheme_any`, `receiver_actions_any`), taking the rule set to 39.
+  `deep_link_scheme_any`, `receiver_actions_any`, `native_imports_any/all`),
+  taking the rule set to 44.
 
 Still open in static analysis: instruction-level decoding and call graphs,
 taint tracking from sources to sinks, IOC reputation lookup (extraction is done; scoring against a feed is not),
-ELF parsing of native libraries, obfuscation and packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
+obfuscation and packer scoring, split-APK and App Bundle handling, a real YARA engine, cloud-
 synced heuristic updates, and accuracy validation against clean and malicious
 corpora.
 
 ### Config & quality
 - Settings screen: backend URL (needed for physical devices), risk threshold,
   device ID, quarantine vault, sync status.
-- 115 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
+- 130 JUnit unit tests cover hashing, signatures, risk scoring, links, bundle verification, DEX
   string and structural parsing, certificate and signer rules, rule fusion, verdicts, and result
   policy. 20 backend tests pass.
 - `signatures/import_bazaar.py` imported 13,325 real malware hashes from

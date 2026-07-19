@@ -40,7 +40,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 4
+version: 5
 
 rules:
   - id: SMS_INTERCEPTION
@@ -586,3 +586,69 @@ rules:
       - "BOOT_COMPLETED"
       - "QUICKBOOT_POWERON"
       - "MY_PACKAGE_REPLACED"
+
+  # ---------------------------------------------------------------------------
+  # Native-code rules, from the ELF dynamic symbol table.
+  #
+  # Native code is the blind spot of a Java-level scanner: loadLibrary hands
+  # control to machine code no DEX analysis can see. The dynamic symbol table is
+  # the one thing an ELF must publish in the clear -- the loader needs it -- so
+  # it survives obfuscation that defeats everything else.
+  # ---------------------------------------------------------------------------
+
+  - id: NATIVE_PROCESS_EXECUTION
+    name: "Native code spawns processes"
+    category: trojan
+    severity: high
+    score: 35
+    description: >
+      A bundled library imports exec, fork or system. Running a shell from native
+      code keeps the behaviour out of reach of Java-level analysis, which is
+      precisely why droppers put it there rather than in the app's own code.
+    native_imports_any: ["execve", "execl", "execvp", "system", "fork", "popen"]
+
+  - id: NATIVE_DYNAMIC_LOADING
+    name: "Native code loads more code at runtime"
+    category: trojan
+    severity: high
+    score: 30
+    description: >
+      Imports dlopen or dlsym, so the library can pull in and call further code
+      after installation. Nothing that arrives later was present when the file
+      was scanned, which defeats signature detection by design.
+    native_imports_any: ["dlopen", "dlsym"]
+
+  - id: NATIVE_ANTI_DEBUG
+    name: "Native code resists debugging"
+    category: trojan
+    severity: medium
+    score: 25
+    description: >
+      Imports ptrace or reads process status. Legitimate crash reporters do this
+      too, but it is also how malware detects that it is being analysed and
+      changes behaviour to hide.
+    native_imports_any: ["ptrace", "prctl"]
+
+  - id: NATIVE_RAW_SOCKETS
+    name: "Native code opens its own network connections"
+    category: spyware
+    severity: medium
+    score: 25
+    description: >
+      Imports socket or connect directly rather than going through Android's HTTP
+      stack. Traffic opened this way bypasses the app's network security config
+      and is invisible to anything watching the Java layer.
+    native_imports_any: ["socket", "connect", "sendto", "recvfrom"]
+
+  - id: NATIVE_CRYPTO_PLUS_EXEC
+    name: "Native code decrypts and then executes"
+    category: trojan
+    severity: high
+    score: 40
+    description: >
+      Imports both a decryption routine and a process-spawning or code-loading
+      function. That pairing is the packed-dropper pattern moved into native
+      code: the payload ships encrypted, is decrypted in memory, and never exists
+      on disk in a form any scanner can fingerprint.
+    native_imports_all: ["dlopen"]
+    native_imports_any: ["EVP_DecryptUpdate", "AES_decrypt", "CCCrypt", "mmap"]
