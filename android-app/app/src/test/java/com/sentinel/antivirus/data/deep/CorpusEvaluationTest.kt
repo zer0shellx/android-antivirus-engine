@@ -35,6 +35,9 @@ class CorpusEvaluationTest {
     private val corpusPath: String? = System.getProperty("avengine.corpus")
     private val label: String = System.getProperty("avengine.corpus.label") ?: "unlabelled"
 
+    /** Print every rule that fired and the evidence that fired it. */
+    private val verbose: Boolean = System.getProperty("avengine.corpus.verbose") != null
+
     /** Rules read straight from the generated bundle: no Context on the JVM. */
     private fun rules(): List<Rule> {
         val json = File("src/main/assets/heuristics.json").readText()
@@ -89,6 +92,19 @@ class CorpusEvaluationTest {
 
             val hits = RuleEngine.evaluate(evidence, ruleSet)
             val score = hits.sumOf { it.rule.score }
+
+            // Why a rule fired matters more than that it did. Without the
+            // matched strings a false positive is just a number, and the only
+            // way to judge one is to see the evidence that produced it.
+            if (verbose && hits.isNotEmpty()) {
+                println("\n--- ${apk.name}  (score $score) ---")
+                hits.sortedByDescending { it.rule.score }.forEach { hit ->
+                    println("  %-38s %3d  %s".format(
+                        hit.rule.id, hit.rule.score,
+                        hit.matchedStrings.joinToString(", ") { it.take(60) }
+                    ))
+                }
+            }
             scores += score
             hits.forEach { firedBy.merge(it.rule.id, 1, Int::plus) }
 

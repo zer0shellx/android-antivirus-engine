@@ -146,6 +146,12 @@ object IocExtractor {
 
             URL.findAll(s).forEach { m ->
                 val url = m.value.trimEnd('.', ',', ')', ';', '"', '\'')
+                // An XML namespace is spelled like a URL and is never fetched.
+                // Every Android app carries several, so counting them made
+                // "talks to the network in the clear" true of the entire
+                // ecosystem -- a finding that fires on everything identifies
+                // nothing.
+                if (isNonEndpoint(url)) return@forEach
                 if (urls.size < MAX_PER_CATEGORY) urls.add(url)
                 if (url.startsWith("http://", ignoreCase = true) && cleartext.size < MAX_PER_CATEGORY) {
                     cleartext.add(url)
@@ -177,9 +183,13 @@ object IocExtractor {
             }
 
             if (crypto.size < MAX_PER_CATEGORY) {
-                BITCOIN.findAll(s).forEach { crypto.add(it.value) }
+                // Checked, not just shaped. "Looks like base58" describes a lot
+                // of ordinary identifiers -- obfuscated class names, resource
+                // hashes, session tokens -- and reporting one as a ransom wallet
+                // is a serious accusation to get wrong.
+                BITCOIN.findAll(s).forEach { if (isValidBase58Check(it.value)) crypto.add(it.value) }
                 ETHEREUM.findAll(s).forEach { crypto.add(it.value) }
-                MONERO.findAll(s).forEach { crypto.add(it.value) }
+                MONERO.findAll(s).forEach { if (isValidBase58Check(it.value)) crypto.add(it.value) }
             }
         }
 
@@ -192,6 +202,99 @@ object IocExtractor {
             suspiciousTlds = domains.filterTo(LinkedHashSet()) { tldOf(it) in SUSPICIOUS_TLDS },
             cleartextUrls = cleartext
         )
+    }
+
+    private const val BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+    /**
+     * True when [candidate] carries a valid Base58Check checksum.
+     *
+     * Bitcoin and Monero addresses end in four bytes of double-SHA256 over the
+     * rest, precisely so a typo cannot be mistaken for a real address. That same
+     * check tells a genuine address from a string that merely happens to use the
+     * same alphabet — the corpus run reported `1r7Y4hRSo4F1Esrbw5SdK9GHD3Q` as an
+     * embedded wallet, which is not an address at all, just 27 characters that
+     * pass a shape test.
+     *
+     * Bech32 (`bc1...`) uses a different checksum and is left to the pattern
+     * alone; its prefix and length are already specific enough to be rare by
+     * accident.
+     */
+    private fun isValidBase58Check(candidate: String): Boolean {
+        if (candidate.startsWith("bc1")) return true
+        if (candidate.length < 26) return false
+
+        // Base58 -> big-endian bytes, by repeated multiply-and-add.
+        val bytes = ArrayList<Int>(candidate.length)
+        for (ch in candidate) {
+            var carry = BASE58.indexOf(ch)
+            if (carry < 0) return false
+            for (i in bytes.indices.reversed()) {
+                carry += bytes[i] * 58
+                bytes[i] = carry and 0xFF
+                carry = carry shr 8
+            }
+            while (carry > 0) {
+                bytes.add(0, carry and 0xFF)
+                carry = carry shr 8
+            }
+        }
+        // Each leading '1' encodes a leading zero byte.
+        for (ch in candidate) {
+            if (ch != '1') break
+            bytes.add(0, 0)
+        }
+        if (bytes.size < 5) return false
+
+        val payload = ByteArray(bytes.size - 4) { bytes[it].toByte() }
+        val expected = ByteArray(4) { bytes[bytes.size - 4 + it].toByte() }
+        return try {
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = sha.digest(sha.digest(payload))
+            digest.copyOf(4).contentEquals(expected)
+        } catch (_: Exception) {
+            // No SHA-256 means we cannot verify, and an unverified accusation of
+            // holding a ransom wallet is not one worth making.
+            false
+        }
+    }
+
+    /**
+     * Hosts that appear in URLs no app ever connects to.
+     *
+     * These are XML namespace identifiers, schema declarations and licence
+     * links. They are spelled `http://...` because that is how namespaces are
+     * written, not because anything is fetched -- `xmlns:app` resolves to a
+     * name, not an address. They are in essentially every APK built with the
+     * Android toolchain.
+     */
+    private val NON_ENDPOINT_HOSTS = setOf(
+        "schemas.android.com",
+        "www.w3.org",
+        "w3.org",
+        "schemas.xmlsoap.org",
+        "java.sun.com",
+        "xml.apache.org",
+        "www.apache.org",
+        "apache.org",
+        "purl.org",
+        "xmlpull.org",
+        "www.xmlpull.org",
+        "relaxng.org",
+        "docbook.org",
+        "ns.adobe.com",
+        "iptc.org",
+        "www.inkscape.org",
+        "sodipodi.sourceforge.net",
+        "creativecommons.org",
+        "www.opengis.net",
+        "json-schema.org"
+    )
+
+    /** True when this URL is a namespace or schema rather than an endpoint. */
+    private fun isNonEndpoint(url: String): Boolean {
+        val host = hostOf(url) ?: return false
+        return host in NON_ENDPOINT_HOSTS
     }
 
     /** Host portion of a URL, without scheme, credentials, port or path. */
@@ -222,6 +325,8 @@ object IocExtractor {
         if (d.startsWith('.') || d.endsWith('.') || d.contains("..")) return false
         if (NON_DOMAIN_PREFIXES.any { d.startsWith(it) }) return false
         if (NON_DOMAIN_SUFFIXES.any { d.endsWith(it) }) return false
+        // Namespace hosts reach here as bare text too, not only inside a URL.
+        if (d in NON_ENDPOINT_HOSTS) return false
         if (isIpv4(d)) return false
         return tldOf(d) in KNOWN_TLDS
     }

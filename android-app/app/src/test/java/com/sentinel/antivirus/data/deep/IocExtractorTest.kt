@@ -314,4 +314,72 @@ class IocExtractorTest {
         assertTrue(domains.any { it.contains("api.example.com") })
         assertTrue(domains.any { it.contains("a.b.c.d.example.co.uk") })
     }
+
+    // ---- found by the corpus run -------------------------------------------
+
+    @Test
+    fun `xml namespaces are not network endpoints`() {
+        // Every APK built with the Android toolchain carries these. Counting
+        // them made "talks to the network in the clear" true of the entire
+        // ecosystem, and a finding that fires on everything identifies nothing.
+        val strings = setOf(
+            "http://schemas.android.com/apk/res-auto",
+            "http://schemas.android.com/apk/res/android",
+            "http://www.w3.org/2000/svg",
+            "http://www.apache.org/licenses/LICENSE-2.0"
+        )
+
+        val ioc = IocExtractor.extract(strings)
+
+        assertTrue("namespaces reported as cleartext: ${ioc.cleartextUrls}", ioc.cleartextUrls.isEmpty())
+        assertTrue("namespaces reported as domains: ${ioc.domains}", ioc.domains.isEmpty())
+    }
+
+    @Test
+    fun `a real cleartext endpoint is still reported`() {
+        // The exclusion must be about namespaces, not about http:// generally.
+        val ioc = IocExtractor.extract(setOf("http://api.tracker-host.com/collect"))
+
+        assertTrue(ioc.cleartextUrls.isNotEmpty())
+        assertTrue(ioc.domains.any { it.contains("tracker-host.com") })
+    }
+
+    @Test
+    fun `a string that merely looks like a wallet is rejected`() {
+        // The corpus run reported this as an embedded ransom wallet. It is 27
+        // base58 characters and nothing else -- no valid checksum, so not an
+        // address. Accusing an app of carrying a ransom wallet is too serious a
+        // claim to make on a shape test.
+        val ioc = IocExtractor.extract(setOf("1r7Y4hRSo4F1Esrbw5SdK9GHD3Q"))
+
+        assertTrue("invalid checksum accepted: ${ioc.cryptoAddresses}", ioc.cryptoAddresses.isEmpty())
+    }
+
+    @Test
+    fun `a genuine bitcoin address is still reported`() {
+        // Satoshi's address from the genesis block: a real, checksummed address.
+        val genesis = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+
+        val ioc = IocExtractor.extract(setOf("send to $genesis now"))
+
+        assertTrue("valid address rejected", ioc.cryptoAddresses.contains(genesis))
+    }
+
+    @Test
+    fun `a bech32 address is still reported`() {
+        // Segwit uses a different checksum scheme, so it is accepted on the
+        // strength of its prefix and length rather than a base58 check.
+        val bech32 = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+
+        val ioc = IocExtractor.extract(setOf(bech32))
+
+        assertTrue(ioc.cryptoAddresses.contains(bech32))
+    }
+
+    @Test
+    fun `an ethereum address is still reported`() {
+        val eth = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
+
+        assertTrue(IocExtractor.extract(setOf(eth)).cryptoAddresses.contains(eth))
+    }
 }

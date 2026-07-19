@@ -62,7 +62,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 5
+version: 6
 
 rules:
   - id: SMS_INTERCEPTION
@@ -276,7 +276,11 @@ rules:
       Disables its own launcher component so it disappears from the app drawer
       after first run. There is no honest reason to hide from the user who
       installed you; this is stalkerware behaviour.
-    strings_any:
+    # Both, not either. setComponentEnabledSetting also *enables* components and
+    # is how ordinary apps swap icon aliases and register shortcuts -- on its own
+    # it flagged this scanner's own build. The DISABLED constant is what makes
+    # the call a disappearance rather than a configuration change.
+    strings_all:
       - "setComponentEnabledSetting"
       - "COMPONENT_ENABLED_STATE_DISABLED"
 
@@ -385,13 +389,21 @@ rules:
     severity: medium
     score: 25
     description: >
-      Calls Method.invoke or Class.forName, resolved structurally. Reflection is
-      common in legitimate libraries, so this scores low alone -- its value is in
-      combining with a class loader, where together they hide what the app runs.
+      Calls Method.invoke or Class.forName *and* loads code at runtime. Either
+      alone is ordinary -- Gson, Retrofit and Kotlin itself all reflect, and this
+      rule used to fire on almost every app that ships a JSON library. Together
+      they are how an app hides what it actually runs: the payload is fetched,
+      then reached by name rather than by a call the scanner can see.
     api_calls_any:
       - "Ljava/lang/reflect/Method;->invoke"
       - "Ljava/lang/Class;->forName"
       - "Ljava/lang/Class;->getDeclaredMethod"
+    # The combination the description always claimed, now actually required.
+    strings_any:
+      - "DexClassLoader"
+      - "PathClassLoader"
+      - "InMemoryDexClassLoader"
+      - "dalvik.system.DexFile"
 
   - id: API_DYNAMIC_LOADER_STRUCTURAL
     name: "Loads external code through a class loader"
@@ -769,10 +781,22 @@ rules:
     score: 30
     description: >
       References several emulator fingerprints -- qemu properties, the goldfish
-      hardware name, the qemud socket. Some games and banking apps do this too,
-      so it is scored as a caveat: it means a dynamic analysis run that came back
-      clean may simply have been watched.
+      hardware name, the qemud socket -- and calls the APIs used to read them.
+      Some games and banking apps do this too, so it is scored as a caveat: it
+      means a dynamic analysis run that came back clean may simply have been
+      watched.
     emulator_checks_min: 3
+    # The API requirement is what separates holding the names from using them.
+    # A security tool carries these fingerprints as data -- this scanner's own
+    # marker list is a string table in its own DEX -- and matching on presence
+    # alone made the engine report itself, and every antivirus on the device,
+    # as sandbox-aware. Reading a system property is the behaviour; the list is
+    # not.
+    api_calls_any:
+      - "Landroid/os/SystemProperties;->get"
+      - "Ljava/lang/System;->getProperty"
+      - "Ljava/lang/Runtime;->exec"
+      - "Landroid/os/Build;->getRadioVersion"
 
   - id: EVASION_ANTIVIRUS_AWARE
     name: "Looks for installed security products"
@@ -780,10 +804,22 @@ rules:
     severity: high
     score: 40
     description: >
-      Enumerates antivirus package names. An ordinary app has no reason to know
-      which security product is installed. Malware checks so it can stay dormant,
-      disable the product, or steer the user into removing it.
+      Enumerates antivirus package names *and* queries the package manager for
+      them. An ordinary app has no reason to know which security product is
+      installed. Malware checks so it can stay dormant, disable the product, or
+      steer the user into removing it.
+    # Same correction as EVASION_SANDBOX_AWARE, and the same reason: a list of
+    # competitor package names is exactly what a security product ships, so
+    # presence alone convicted every antivirus on the device -- including this
+    # one, which scored itself at 245 on its own build. Asking the package
+    # manager about them is the part with no innocent explanation.
     antivirus_checks_min: 2
+    api_calls_any:
+      - "Landroid/content/pm/PackageManager;->getPackageInfo"
+      - "Landroid/content/pm/PackageManager;->getInstalledPackages"
+      - "Landroid/content/pm/PackageManager;->getInstalledApplications"
+      - "Landroid/content/pm/PackageManager;->getApplicationInfo"
+      - "Landroid/content/pm/PackageManager;->getLaunchIntentForPackage"
 
   - id: EVASION_OBFUSCATED_SIDELOADED_NATIVE
     name: "Heavily obfuscated, sideloaded, and carrying native code"

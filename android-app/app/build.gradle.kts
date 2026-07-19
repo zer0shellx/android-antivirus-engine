@@ -66,7 +66,7 @@ dependencies {
 // through by default, so without this CorpusEvaluationTest would see no corpus
 // and skip itself silently -- reporting success while measuring nothing.
 tasks.withType<Test>().configureEach {
-    listOf("avengine.corpus", "avengine.corpus.label").forEach { key ->
+    listOf("avengine.corpus", "avengine.corpus.label", "avengine.corpus.verbose").forEach { key ->
         System.getProperty(key)?.let { systemProperty(key, it) }
     }
 }

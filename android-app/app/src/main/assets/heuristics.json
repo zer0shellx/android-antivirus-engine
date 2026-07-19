@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
@@ -218,7 +218,7 @@
       "severity": "high",
       "score": 35,
       "description": "Disables its own launcher component so it disappears from the app drawer after first run. There is no honest reason to hide from the user who installed you; this is stalkerware behaviour.\n",
-      "strings_any": [
+      "strings_all": [
         "setComponentEnabledSetting",
         "COMPONENT_ENABLED_STATE_DISABLED"
       ]
@@ -299,11 +299,17 @@
       "category": "trojan",
       "severity": "medium",
       "score": 25,
-      "description": "Calls Method.invoke or Class.forName, resolved structurally. Reflection is common in legitimate libraries, so this scores low alone -- its value is in combining with a class loader, where together they hide what the app runs.\n",
+      "description": "Calls Method.invoke or Class.forName *and* loads code at runtime. Either alone is ordinary -- Gson, Retrofit and Kotlin itself all reflect, and this rule used to fire on almost every app that ships a JSON library. Together they are how an app hides what it actually runs: the payload is fetched, then reached by name rather than by a call the scanner can see.\n",
       "api_calls_any": [
         "Ljava/lang/reflect/Method;->invoke",
         "Ljava/lang/Class;->forName",
         "Ljava/lang/Class;->getDeclaredMethod"
+      ],
+      "strings_any": [
+        "DexClassLoader",
+        "PathClassLoader",
+        "InMemoryDexClassLoader",
+        "dalvik.system.DexFile"
       ]
     },
     {
@@ -620,8 +626,14 @@
       "category": "trojan",
       "severity": "medium",
       "score": 30,
-      "description": "References several emulator fingerprints -- qemu properties, the goldfish hardware name, the qemud socket. Some games and banking apps do this too, so it is scored as a caveat: it means a dynamic analysis run that came back clean may simply have been watched.\n",
-      "emulator_checks_min": 3
+      "description": "References several emulator fingerprints -- qemu properties, the goldfish hardware name, the qemud socket -- and calls the APIs used to read them. Some games and banking apps do this too, so it is scored as a caveat: it means a dynamic analysis run that came back clean may simply have been watched.\n",
+      "emulator_checks_min": 3,
+      "api_calls_any": [
+        "Landroid/os/SystemProperties;->get",
+        "Ljava/lang/System;->getProperty",
+        "Ljava/lang/Runtime;->exec",
+        "Landroid/os/Build;->getRadioVersion"
+      ]
     },
     {
       "id": "EVASION_ANTIVIRUS_AWARE",
@@ -629,8 +641,15 @@
       "category": "trojan",
       "severity": "high",
       "score": 40,
-      "description": "Enumerates antivirus package names. An ordinary app has no reason to know which security product is installed. Malware checks so it can stay dormant, disable the product, or steer the user into removing it.\n",
-      "antivirus_checks_min": 2
+      "description": "Enumerates antivirus package names *and* queries the package manager for them. An ordinary app has no reason to know which security product is installed. Malware checks so it can stay dormant, disable the product, or steer the user into removing it.\n",
+      "antivirus_checks_min": 2,
+      "api_calls_any": [
+        "Landroid/content/pm/PackageManager;->getPackageInfo",
+        "Landroid/content/pm/PackageManager;->getInstalledPackages",
+        "Landroid/content/pm/PackageManager;->getInstalledApplications",
+        "Landroid/content/pm/PackageManager;->getApplicationInfo",
+        "Landroid/content/pm/PackageManager;->getLaunchIntentForPackage"
+      ]
     },
     {
       "id": "EVASION_OBFUSCATED_SIDELOADED_NATIVE",
