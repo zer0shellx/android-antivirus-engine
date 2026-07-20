@@ -2,6 +2,7 @@ package com.sentinel.antivirus.data.deep
 
 import android.content.Context
 import com.sentinel.antivirus.data.AppInfo
+import com.sentinel.antivirus.data.Backend
 import com.sentinel.antivirus.data.Hashing
 import com.sentinel.antivirus.data.SignatureDb
 import java.io.File
@@ -71,7 +72,8 @@ object ScanOrchestrator {
         ctx: Context,
         app: AppInfo,
         forceDeep: Boolean = false,
-        bypassCache: Boolean = false
+        bypassCache: Boolean = false,
+        checkReputation: Boolean = false
     ): ScanOutcome {
         val started = System.currentTimeMillis()
         SignatureDb.load(ctx)
@@ -116,14 +118,39 @@ object ScanOrchestrator {
             }
         }
 
+        // 2.5 Third-party reputation on the hash, for targeted scans only.
+        // A newly installed or updated package, or one app the user asked about,
+        // is worth a cloud lookup; a full-device sweep is not, because it would
+        // burn through VirusTotal's per-minute quota in seconds. The lookup only
+        // ever adds detection, so when it is skipped or fails the scan proceeds
+        // on local evidence exactly as before.
+        val reputation =
+            if (checkReputation) Backend.fetchReputation(hashes.sha256) else ReputationEvidence.NONE
+
+        // A strong third-party consensus is a fact about the exact bytes, like a
+        // local hash match, so it ends the scan here rather than paying for a
+        // deep analysis whose answer cannot change the verdict.
+        if (reputation.knownMalicious) {
+            val verdict = VerdictEngine.decide(
+                null, emptyList(), scanCompleted = true, deepCompleted = false, reputation = reputation
+            )
+            ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
+            return ScanOutcome(
+                verdict, ScanDepth.FAST, hashes.md5, hashes.sha256,
+                System.currentTimeMillis() - started
+            )
+        }
+
         // 3. Manifest facts are free -- we already collected them at startup.
-        val manifest = manifestEvidence(app, deepComplete = false)
+        val manifest = manifestEvidence(app, deepComplete = false).copy(reputation = reputation)
         val manifestHits = RuleEngine.evaluate(manifest, RuleDb.rules)
         val manifestScore = manifestHits.sumOf { it.rule.score }
 
         // 4. Nothing interesting? Do not spend seconds opening the APK.
         if (!forceDeep && manifestScore < DEEP_SCAN_TRIGGER) {
-            val verdict = VerdictEngine.decide(null, manifestHits, scanCompleted = true, deepCompleted = false)
+            val verdict = VerdictEngine.decide(
+                null, manifestHits, scanCompleted = true, deepCompleted = false, reputation = reputation
+            )
             ScanCache.put(ctx, app.pkg, hashes.sha256, RuleDb.version, verdict)
             return ScanOutcome(
                 verdict, ScanDepth.FAST, hashes.md5, hashes.sha256,
@@ -156,12 +183,15 @@ object ScanOrchestrator {
             native = deep.native,
             evasion = deep.evasion,
             taint = deep.taint,
+            reputation = reputation,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete
         )
         val hits = RuleEngine.evaluate(full, RuleDb.rules)
-        val verdict = VerdictEngine.decide(null, hits, scanCompleted = true, deepCompleted = deep.complete)
+        val verdict = VerdictEngine.decide(
+            null, hits, scanCompleted = true, deepCompleted = deep.complete, reputation = reputation
+        )
 
         // Only cache a complete analysis. Caching a failed deep scan would make
         // the failure permanent until the app changed.

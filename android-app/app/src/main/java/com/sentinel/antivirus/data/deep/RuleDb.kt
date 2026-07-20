@@ -215,7 +215,9 @@ object RuleDb {
             antivirusChecksMin =
                 if (o.has("antivirus_checks_min")) o.getInt("antivirus_checks_min") else null,
             taintSourceAny = strings(o.optJSONArray("taint_source_any")),
-            taintSink = o.optString("taint_sink").ifEmpty { null }
+            taintSink = o.optString("taint_sink").ifEmpty { null },
+            reputationMaliciousMin =
+                if (o.has("reputation_malicious_min")) o.getInt("reputation_malicious_min") else null
         )
     } catch (_: Exception) {
         null

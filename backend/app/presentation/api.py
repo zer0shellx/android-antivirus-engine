@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.application.services import SignatureService, TelemetryService
 from app.domain.models import Detection
+from app.infrastructure.reputation import ReputationService
 from app.infrastructure.signing import BundleSigner
 from app.infrastructure.sqlite_repositories import SQLiteStore
 from app.presentation.schemas import DetectionIn, TelemetryAck
@@ -50,11 +51,15 @@ DEV_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 log = logging.getLogger(__name__)
 
 
-def create_app() -> FastAPI:
+def create_app(reputation_service: ReputationService | None = None) -> FastAPI:
     store = SQLiteStore(db_path=DB_PATH, signatures_json=SIGNATURES_JSON)
     signature_service = SignatureService(store)
     telemetry_service = TelemetryService(store)
     signer = _load_signer()
+    # Injectable so tests never reach the live VirusTotal API. In production it
+    # is built from the key in the environment; absent a key it answers
+    # "not-configured" and the device falls back to local heuristics.
+    reputation = reputation_service or ReputationService(os.getenv("AVENGINE_VT_API_KEY", ""))
 
     api = FastAPI(title="AVEngine Prototype Backend")
 
@@ -108,6 +113,27 @@ def create_app() -> FastAPI:
             headers["X-Signature"] = signer.sign_b64(body)
             headers["X-Signature-Key-Id"] = signer.key_id
         return Response(content=body, media_type="application/json", headers=headers)
+
+    @api.get("/reputation")
+    def get_reputation(sha256: str) -> dict:
+        """Third-party reputation for a file hash, via VirusTotal.
+
+        A hash is the whole request -- never the file, and never anything that
+        identifies the device or user -- so this is the privacy-preserving edge
+        of cloud intelligence: the backend learns a SHA-256 it very likely
+        already knows about, and nothing else.
+
+        Always 200. "We could not check" (no key, VT down) is an answer the
+        device must be able to act on -- by falling back to local analysis --
+        and dressing it up as an error would only make the client guess.
+        """
+        h = sha256.strip().lower()
+        if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="sha256 must be 64 hex characters",
+            )
+        return reputation.lookup(h).as_dict()
 
     @api.get("/heuristics")
     def get_heuristics() -> Response:

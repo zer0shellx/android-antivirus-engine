@@ -58,7 +58,8 @@ object VerdictEngine {
         signature: SigMatch?,
         hits: List<RuleHit>,
         scanCompleted: Boolean,
-        deepCompleted: Boolean
+        deepCompleted: Boolean,
+        reputation: ReputationEvidence = ReputationEvidence.NONE
     ): ScanVerdict {
         // 1. A known hash ends the discussion.
         if (signature != null) {
@@ -67,6 +68,22 @@ object VerdictEngine {
                 score = 100,
                 reasons = listOf("File hash matches known threat: ${signature.name} (${signature.category})"),
                 signature = signature,
+                hits = hits
+            )
+        }
+
+        // 1b. A strong third-party consensus is the same kind of fact as a local
+        //     hash match -- many independent engines agreeing on the exact bytes
+        //     -- so it convicts here rather than being diluted into the score. A
+        //     weaker reputation signal (one or two engines) is left to the rules,
+        //     where it is weighed instead of trusted.
+        if (reputation.knownMalicious) {
+            return ScanVerdict(
+                verdict = Verdict.MALICIOUS,
+                score = 100,
+                reasons = listOf(
+                    "File hash flagged by ${reputation.malicious} third-party engines (VirusTotal)"
+                ),
                 hits = hits
             )
         }

@@ -2,6 +2,7 @@ package com.sentinel.antivirus.data
 
 import android.content.Context
 import com.sentinel.antivirus.core.Prefs
+import com.sentinel.antivirus.data.deep.ReputationEvidence
 import com.sentinel.antivirus.data.deep.ScanOutcome
 import org.json.JSONArray
 import org.json.JSONObject
@@ -224,6 +225,44 @@ object Backend {
             .put("verdict", "flagged")
 
         return postTelemetry(payload)
+    }
+
+    /**
+     * Ask the backend for third-party reputation on a file hash.
+     *
+     * The hash is the entire request. The file never leaves the device and
+     * nothing identifying the user or device is sent — a SHA-256 the backend
+     * most likely already knows about is the whole of what it learns.
+     *
+     * Returns an unchecked result on any failure. A reputation lookup only ever
+     * *adds* detection; when it cannot run, the scan falls back to local
+     * analysis exactly as if the device were offline, so failing quietly here is
+     * correct rather than lossy.
+     */
+    fun fetchReputation(sha256: String): ReputationEvidence {
+        val body = try {
+            val conn = open("GET", "${Prefs.backendUrl}/reputation?sha256=$sha256")
+            if (conn.responseCode !in 200..299) { conn.disconnect(); return ReputationEvidence.NONE }
+            val text = conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+            conn.disconnect()
+            text
+        } catch (_: Exception) {
+            return ReputationEvidence.NONE
+        }
+
+        return try {
+            val o = JSONObject(body)
+            if (!o.optBoolean("checked", false)) ReputationEvidence.NONE
+            else ReputationEvidence(
+                checked = true,
+                malicious = o.optInt("malicious", 0),
+                suspicious = o.optInt("suspicious", 0),
+                harmless = o.optInt("harmless", 0),
+                undetected = o.optInt("undetected", 0)
+            )
+        } catch (_: Exception) {
+            ReputationEvidence.NONE
+        }
     }
 
     private fun postTelemetry(payload: JSONObject): Boolean = try {

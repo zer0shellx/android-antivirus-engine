@@ -52,7 +52,12 @@ class PackageScanJobService : JobService() {
                     val outcome = ScanOrchestrator.scan(
                         applicationContext,
                         app,
-                        forceDeep = true
+                        forceDeep = true,
+                        // One freshly installed or updated app is exactly the
+                        // targeted case a cloud lookup is for -- and the case
+                        // where catching known malware the local DB missed
+                        // matters most.
+                        checkReputation = true
                     )
                     ScanResultProcessor.process(
                         applicationContext,

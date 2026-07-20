@@ -47,7 +47,10 @@ data class ScanEvidence(
     val evasion: EvasionEvidence = EvasionEvidence.NONE,
 
     /** Sensitive data reaching an exfiltration point, from data-flow analysis. */
-    val taint: TaintEvidence = TaintEvidence.NONE
+    val taint: TaintEvidence = TaintEvidence.NONE,
+
+    /** Third-party hash reputation from the cloud backend (VirusTotal). */
+    val reputation: ReputationEvidence = ReputationEvidence.NONE
 )
 
 /**
@@ -148,7 +151,11 @@ data class Rule(
     /** A tracked flow exists whose source kind is one of these. */
     val taintSourceAny: List<String> = emptyList(),
     /** ...and whose sink is this. Combined with [taintSourceAny] to name a flow. */
-    val taintSink: String? = null
+    val taintSink: String? = null,
+
+    // ---- reputation conditions ----
+    /** At least this many third-party engines flagged the hash as malicious. */
+    val reputationMaliciousMin: Int? = null
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -352,6 +359,16 @@ object RuleEngine {
             matched += "flow: ${flow.source} -> ${flow.sink}"
         }
 
+        // ---- reputation ----
+        // Only a completed lookup carries a count; an unchecked result is "we did
+        // not ask", not "nothing found", so a reputation rule cannot fire on it.
+        // The strong-consensus case is handled in VerdictEngine; this is the
+        // weaker band, where a detection or two adds weight without convicting.
+        rule.reputationMaliciousMin?.let {
+            if (!e.reputation.checked || e.reputation.malicious < it) return null
+            matched += "${e.reputation.malicious} engines flagged this hash"
+        }
+
         if (rule.receiverActionsAny.isNotEmpty()) {
             if (!comp.complete) return null
             val allActions = comp.components.flatMap { it.actions }
@@ -405,5 +422,5 @@ object RuleEngine {
             !r.hiddenPayload && r.hiddenPayloadFormat == null &&
             !r.zipBomb && !r.archiveMalformed &&
             r.emulatorChecksMin == null && r.antivirusChecksMin == null &&
-            r.taintSink == null
+            r.taintSink == null && r.reputationMaliciousMin == null
 }

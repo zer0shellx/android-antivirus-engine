@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
@@ -716,6 +716,15 @@
       "score": 45,
       "description": "Sensitive data flows into an outbound SMS. SMS exfiltration is how malware leaks data from a device with no usable network, and how premium-rate fraud carries its payload; a tracked value reaching sendTextMessage has no ordinary explanation.\n",
       "taint_sink": "sms"
+    },
+    {
+      "id": "REPUTATION_PARTIAL_DETECTION",
+      "name": "Flagged by a few third-party engines",
+      "category": "trojan",
+      "severity": "high",
+      "score": 45,
+      "description": "Two to four independent engines flagged this file's hash, short of the consensus that convicts on its own. A single detection is usually a repacked-but-benign app or one engine's heuristic misfire, so it is ignored; a few agreeing is a real signal, weighed here with everything else the scan found. A strong consensus is handled as a confirmed threat elsewhere, not scored here.\n",
+      "reputation_malicious_min": 2
     }
   ]
 }

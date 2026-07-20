@@ -90,6 +90,8 @@ CONDITIONS = {
     # Data-flow: a sensitive source reaching an exfiltration sink.
     "taint_source_any",
     "taint_sink",
+    # Third-party hash reputation from the cloud backend.
+    "reputation_malicious_min",
 }
 
 # The source and sink kinds TaintAnalyzer actually produces. A rule naming
@@ -203,7 +205,8 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         return "exported_unprotected_type must be activity, service, receiver or provider"
 
     for key in ("ioc_ips_min", "ioc_suspicious_tld_min", "ioc_cleartext_urls_min",
-                "exported_unprotected_min", "emulator_checks_min", "antivirus_checks_min"):
+                "exported_unprotected_min", "emulator_checks_min", "antivirus_checks_min",
+                "reputation_malicious_min"):
         value = rule.get(key)
         if value is not None and (not isinstance(value, int) or value < 1):
             return f"{key} must be a positive integer"
