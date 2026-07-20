@@ -206,9 +206,13 @@ object ScanOrchestrator {
             deepComplete = deep.complete
         )
         val hits = RuleEngine.evaluate(full, RuleDb.rules)
+        // The ML second opinion, over the same evidence. It can raise a clean
+        // verdict when the whole picture looks malicious without any single rule
+        // firing -- the zero-day case -- and never lowers one.
+        val ml = ZeroDayClassifier.classify(full)
         val verdict = VerdictEngine.decide(
             null, hits, scanCompleted = true, deepCompleted = deep.complete,
-            reputation = reputationWithIndicators
+            reputation = reputationWithIndicators, ml = ml
         )
 
         // Only cache a complete analysis. Caching a failed deep scan would make

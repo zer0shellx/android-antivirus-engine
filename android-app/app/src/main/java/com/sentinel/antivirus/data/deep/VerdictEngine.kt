@@ -54,12 +54,23 @@ object VerdictEngine {
     const val HIGH_RISK_SCORE = 70
     const val SUSPICIOUS_SCORE = 30
 
+    /**
+     * ML probability at which the model overrides an otherwise-clean verdict.
+     *
+     * High on purpose: the model is a prior, not a trained-and-validated
+     * detector, so it only *raises* a clean verdict to suspicious when it is very
+     * confident, and never lowers one. It is a second opinion that can catch a
+     * zero-day the rules missed, not a vote that can clear a flagged app.
+     */
+    private const val ML_FLAG_THRESHOLD = 0.85
+
     fun decide(
         signature: SigMatch?,
         hits: List<RuleHit>,
         scanCompleted: Boolean,
         deepCompleted: Boolean,
-        reputation: ReputationEvidence = ReputationEvidence.NONE
+        reputation: ReputationEvidence = ReputationEvidence.NONE,
+        ml: MlPrediction = MlPrediction.NONE
     ): ScanVerdict {
         // 1. A known hash ends the discussion.
         if (signature != null) {
@@ -121,10 +132,22 @@ object VerdictEngine {
             )
         }
 
-        val verdict = when {
+        var verdict = when {
             score >= HIGH_RISK_SCORE -> Verdict.HIGH_RISK
             score >= SUSPICIOUS_SCORE -> Verdict.SUSPICIOUS
             else -> Verdict.CLEAN
+        }
+
+        // The ML second opinion. It can lift a clean verdict to suspicious when
+        // it is very confident -- the zero-day the rules did not name -- but it
+        // never clears a flagged app, because a prior should not overrule
+        // evidence, only add to it.
+        if (ml.scored && verdict == Verdict.CLEAN && ml.probability >= ML_FLAG_THRESHOLD) {
+            verdict = Verdict.SUSPICIOUS
+            reasons += "ML model flags this as likely malware " +
+                "(${(ml.probability * 100).toInt()}%: ${ml.topFactors.joinToString(", ")})"
+        } else if (ml.scored && ml.probability >= SUSPICIOUS_SCORE / 100.0) {
+            reasons += "ML risk ${(ml.probability * 100).toInt()}%"
         }
 
         if (verdict == Verdict.CLEAN && reasons.isEmpty()) {
