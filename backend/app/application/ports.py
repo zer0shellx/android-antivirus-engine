@@ -7,6 +7,8 @@ from app.domain.models import (
     DetectionRecord,
     DeviceStatus,
     FleetStats,
+    IngestResult,
+    Signature,
     SignatureBundle,
     SignatureDelta,
 )
@@ -21,6 +23,9 @@ class SignatureRepository(Protocol):
 
     def get_delta(self, since: int) -> SignatureDelta:
         """Return changes since a bundle version, or a full bundle if unknown."""
+
+    def add_signatures(self, signatures: list[Signature]) -> IngestResult:
+        """Add newly-collected signatures, bumping the version if any are new."""
 
 
 class DetectionRepository(Protocol):

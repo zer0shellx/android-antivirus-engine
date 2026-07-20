@@ -24,6 +24,19 @@ class SignatureBundle:
 
 
 @dataclass(frozen=True)
+class IngestResult:
+    """Outcome of adding freshly-collected signatures to the database.
+
+    [added] is how many were genuinely new; [version] is the bundle version
+    after the add. The version only advances when something new arrived, so a
+    feed that returns nothing new does not churn every device into a re-sync.
+    """
+
+    added: int
+    version: int
+
+
+@dataclass(frozen=True)
 class SignatureDelta:
     """The change between a device's bundle version and the current one.
 

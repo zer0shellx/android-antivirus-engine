@@ -12,6 +12,7 @@ from app.domain.models import (
     DetectionRecord,
     DeviceStatus,
     FleetStats,
+    IngestResult,
     Signature,
     SignatureBundle,
     SignatureDelta,
@@ -114,6 +115,56 @@ class SQLiteStore:
                     for row in rows
                 ],
             )
+
+    def add_signatures(self, signatures: list[Signature]) -> IngestResult:
+        """Add newly-collected signatures, bumping the version if any are new.
+
+        The version bump is what carries these to devices: the delta the app
+        already syncs is computed from `first_seen_version`, so a hash inserted
+        at the new version flows out on the next sync with no extra plumbing.
+
+        Only genuinely new hashes count. A feed re-listing the same sample every
+        few hours -- which every real feed does -- must not advance the version
+        and force the whole fleet to re-sync for nothing; so the version moves
+        only when at least one hash was not already held.
+        """
+        with self._connect() as conn:
+            existing = {
+                r["sha256"]
+                for r in conn.execute("SELECT sha256 FROM signatures").fetchall()
+            }
+            fresh = [s for s in signatures if s.sha256.lower() not in existing]
+            if not fresh:
+                version_row = conn.execute(
+                    "SELECT version FROM bundle_meta WHERE id = 1"
+                ).fetchone()
+                return IngestResult(added=0, version=version_row["version"] if version_row else 0)
+
+            current = conn.execute("SELECT version FROM bundle_meta WHERE id = 1").fetchone()
+            new_version = (current["version"] if current else 0) + 1
+
+            conn.executemany(
+                "INSERT INTO signatures "
+                "(sha256, md5, name, category, severity, first_seen_version) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(sha256) DO NOTHING",
+                [
+                    (s.sha256.lower(), s.md5, s.name, s.category, s.severity, new_version)
+                    for s in fresh
+                ],
+            )
+            # A re-added hash loses any tombstone, or a device applying the
+            # removed-list would drop a signature we just restored.
+            conn.executemany(
+                "DELETE FROM removed_signatures WHERE sha256 = ?",
+                [(s.sha256.lower(),) for s in fresh],
+            )
+            conn.execute(
+                "INSERT INTO bundle_meta (id, version) VALUES (1, ?) "
+                "ON CONFLICT(id) DO UPDATE SET version = excluded.version",
+                (new_version,),
+            )
+            return IngestResult(added=len(fresh), version=new_version)
 
     def get_stats(self) -> FleetStats:
         """Counts for the dashboard, computed in SQL.

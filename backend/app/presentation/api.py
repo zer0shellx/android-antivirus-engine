@@ -4,6 +4,8 @@ import hmac
 import json
 import logging
 import os
+import threading
+import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.application.services import SignatureService, TelemetryService
 from app.domain.models import Detection
+from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_fetcher
 from app.infrastructure.reputation import ReputationService
 from app.infrastructure.signing import BundleSigner
 from app.infrastructure.sqlite_repositories import SQLiteStore
@@ -43,6 +46,17 @@ HEURISTICS_JSON = Path(os.getenv("AVENGINE_HEURISTICS", BASE_DIR / "heuristics.j
 # honouring that list until a later bundle drops the id.
 REVOKED_RULES = [r.strip() for r in os.getenv("AVENGINE_REVOKED_RULES", "").split(",") if r.strip()]
 
+# Feed ingestion. With a MalwareBazaar Auth-Key set, the backend pulls fresh
+# Android malware hashes on an interval and folds the new ones into the database;
+# the device's daily sync then carries them out. Off by default -- no key, no
+# outbound crawling -- so a bare deployment behaves exactly as before.
+FEED_API_KEY = os.getenv("AVENGINE_FEED_API_KEY", "")
+FEED_INTERVAL_HOURS = float(os.getenv("AVENGINE_FEED_INTERVAL_HOURS", "6"))
+# The manual-trigger endpoint is gated by this. Without it, /admin/ingest is
+# closed entirely -- an open "add to the malware database" endpoint would be a
+# gift to anyone who wanted to poison it.
+ADMIN_KEY = os.getenv("AVENGINE_ADMIN_KEY", "")
+
 # Vite's dev server. Production must set AVENGINE_CORS_ORIGINS to the real
 # dashboard origin -- these defaults are useless to an attacker but also
 # useless in production, which is the safe way round.
@@ -51,7 +65,10 @@ DEV_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 log = logging.getLogger(__name__)
 
 
-def create_app(reputation_service: ReputationService | None = None) -> FastAPI:
+def create_app(
+    reputation_service: ReputationService | None = None,
+    feed_ingestor: FeedIngestor | None = None,
+) -> FastAPI:
     store = SQLiteStore(db_path=DB_PATH, signatures_json=SIGNATURES_JSON)
     signature_service = SignatureService(store)
     telemetry_service = TelemetryService(store)
@@ -60,6 +77,9 @@ def create_app(reputation_service: ReputationService | None = None) -> FastAPI:
     # is built from the key in the environment; absent a key it answers
     # "not-configured" and the device falls back to local heuristics.
     reputation = reputation_service or ReputationService(os.getenv("AVENGINE_VT_API_KEY", ""))
+    # Feed ingestion: on only when a feed key is configured. Injectable so the
+    # admin endpoint and the scheduler can be tested with a scripted feed.
+    ingestor = feed_ingestor or _build_ingestor(store)
 
     api = FastAPI(title="AVEngine Prototype Backend")
 
@@ -89,6 +109,32 @@ def create_app(reputation_service: ReputationService | None = None) -> FastAPI:
     @api.on_event("startup")
     def on_startup() -> None:
         store.initialize()
+        _start_feed_scheduler(ingestor)
+
+    @api.post("/admin/ingest")
+    def admin_ingest(x_admin_key: str | None = Header(default=None)) -> dict:
+        """Run one feed ingestion now, and report what it added.
+
+        For an operator or a cron job that would rather drive ingestion on its
+        own schedule than rely on the in-process timer. Gated by the admin key:
+        this endpoint grows the malware database, and an unauthenticated one
+        would let anyone flood it with junk or a chosen hash.
+        """
+        if not ADMIN_KEY or not x_admin_key or not hmac.compare_digest(x_admin_key, ADMIN_KEY):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="admin key required")
+        if ingestor is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="no feed configured",
+            )
+        report: IngestReport = ingestor.ingest()
+        return {
+            "ok": report.ok,
+            "fetched": report.fetched,
+            "added": report.added,
+            "version": report.version,
+            "error": report.error,
+        }
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -251,6 +297,42 @@ def _load_signer() -> BundleSigner | None:
         )
         return None
     return BundleSigner.from_pem_file(SIGNING_KEY)
+
+
+def _build_ingestor(store: SQLiteStore) -> FeedIngestor | None:
+    """A MalwareBazaar ingestor when a feed key is configured, else None."""
+    if not FEED_API_KEY:
+        return None
+    return FeedIngestor(store, malware_bazaar_fetcher(FEED_API_KEY))
+
+
+def _start_feed_scheduler(ingestor: FeedIngestor | None) -> None:
+    """Pull from the feed on an interval, in a daemon thread.
+
+    A background thread rather than an external cron so a single `uvicorn`
+    process is self-updating out of the box. It is a daemon, so it never holds
+    the process open on shutdown, and every run is wrapped: a feed outage logs
+    and waits for the next tick rather than killing the thread. Off entirely
+    when no feed is configured or the interval is non-positive.
+    """
+    if ingestor is None or FEED_INTERVAL_HOURS <= 0:
+        return
+
+    interval_seconds = FEED_INTERVAL_HOURS * 3600
+
+    def loop() -> None:
+        while True:
+            try:
+                report = ingestor.ingest()
+                if report.ok and report.added:
+                    log.info("feed ingest: added %d, version now %d", report.added, report.version)
+                elif not report.ok:
+                    log.warning("feed ingest failed: %s", report.error)
+            except Exception:
+                log.exception("feed ingest raised")
+            time.sleep(interval_seconds)
+
+    threading.Thread(target=loop, name="feed-ingest", daemon=True).start()
 
 
 def _require_api_key(x_api_key: str | None = Header(default=None)) -> None:
