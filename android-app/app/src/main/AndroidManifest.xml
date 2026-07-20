@@ -94,6 +94,17 @@
                 android:value="On-demand link safety scanner accessible from a floating shield" />
         </service>
 
+        <!-- The DNS-inspecting firewall. BIND_VPN_SERVICE is required by the
+             platform, and the user must approve the VPN before it can start. -->
+        <service
+            android:name=".service.VpnFirewallService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>
