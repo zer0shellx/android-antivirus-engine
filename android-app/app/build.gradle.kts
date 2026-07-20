@@ -19,6 +19,15 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        // TensorFlow Lite ships a native library per CPU type. Keeping only the
+        // two that matter for API 28-34 -- 64-bit ARM (every modern phone) and
+        // x86_64 (the Android Studio emulator) -- drops the 32-bit and old-x86
+        // copies and roughly halves the TFLite weight in the APK. A 32-bit-only
+        // device is out of scope for this project's target range.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -58,6 +67,12 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.documentfile:documentfile:1.0.1")
+
+    // TensorFlow Lite: runs the on-device zero-day model (assets/zeroday.tflite).
+    // Ships native inference libraries, so it is the one dependency that adds a
+    // few MB to the APK -- the cost of a real TFLite runtime rather than the
+    // pure-Kotlin logistic model, which stays as the tested fallback.
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 
     testImplementation("junit:junit:4.13.2")
 

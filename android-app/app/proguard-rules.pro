@@ -21,3 +21,10 @@
 
 # BroadcastReceivers the system starts by name.
 -keep class * extends android.content.BroadcastReceiver { *; }
+
+# TensorFlow Lite reaches its classes through JNI, which R8 cannot see, so the
+# shrinker would strip them and the on-device model would fail to load. The AAR
+# ships its own consumer rules, but pin the runtime explicitly since this build
+# is verified on a device, not here.
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**

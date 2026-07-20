@@ -62,6 +62,29 @@ class LogisticModel(private val weights: Map<String, Double>, private val bias: 
 
 object ZeroDayClassifier {
 
+    /**
+     * The canonical feature order.
+     *
+     * The one source of truth shared by the pure-Kotlin model, the TensorFlow
+     * Lite model, and the Python training script. A model is just weights in an
+     * order; if the order the app feeds differs from the order the model was
+     * trained in, every input lands on the wrong weight and the score is noise.
+     * So the order is named once, here, and everything reads it.
+     */
+    val FEATURE_ORDER = listOf(
+        "reputation_flag", "taint_flow", "hidden_payload", "signer_anomaly",
+        "packed", "dynamic_loader", "dangerous_permissions", "runtime_exec",
+        "suspicious_tld", "obfuscation", "crypto_address", "emulator_aware",
+        "high_entropy", "debug_cert", "installer_unknown", "exported_unprotected",
+        "reflection", "native_code"
+    )
+
+    /** The feature values as a vector in [FEATURE_ORDER], for a tensor input. */
+    fun featureVector(e: ScanEvidence): FloatArray {
+        val f = features(e)
+        return FloatArray(FEATURE_ORDER.size) { (f[FEATURE_ORDER[it]] ?: 0.0).toFloat() }
+    }
+
     /** Dangerous permission names, matched against the friendly permission set. */
     private val DANGEROUS_PERMISSIONS = setOf(
         "SMS", "Accessibility", "Overlay", "Admin", "Location", "Contacts",
@@ -97,14 +120,28 @@ object ZeroDayClassifier {
         bias = -4.5
     )
 
-    fun classify(e: ScanEvidence, model: LogisticModel = DEFAULT_MODEL): MlPrediction {
+    fun classify(
+        e: ScanEvidence,
+        tflite: TfliteZeroDayModel? = null,
+        model: LogisticModel = DEFAULT_MODEL
+    ): MlPrediction {
         // Without a deep scan the features are mostly absent, so the model would
         // score a fully-analysed benign app and a barely-read one alike. Refuse
         // rather than emit a misleading number.
         if (!e.deepComplete) return MlPrediction.NONE
 
-        val (p, factors) = model.predict(features(e))
-        return MlPrediction(scored = true, probability = p, topFactors = factors)
+        // The Kotlin model always runs: it gives the per-feature contribution
+        // ranking that names the top factors, which the tensor output does not.
+        val (kotlinP, factors) = model.predict(features(e))
+
+        // When the TFLite runtime is loaded, its probability is the one reported
+        // -- the real on-device model. It equals the Kotlin probability by
+        // construction (same weights, verified at export), so the fallback is
+        // seamless when the native library is absent.
+        val probability = tflite?.let { runCatching { it.predict(featureVector(e)).toDouble() }
+            .getOrDefault(kotlinP) } ?: kotlinP
+
+        return MlPrediction(scored = true, probability = probability, topFactors = factors)
     }
 
     /** Turns the scan evidence into the model's feature vector, values in 0..1. */

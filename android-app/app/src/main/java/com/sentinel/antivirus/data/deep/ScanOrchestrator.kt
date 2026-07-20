@@ -71,6 +71,31 @@ object ScanOrchestrator {
     /** Cap the indicators sent for a cloud check, to bound VirusTotal cost. */
     private const val MAX_INDICATOR_CHECKS = 15
 
+    /**
+     * The TensorFlow Lite model, loaded once and reused.
+     *
+     * Loading the interpreter and the model is not free, so it happens on the
+     * first scan and is cached. Null when the native runtime is unavailable, in
+     * which case the classifier uses its Kotlin fallback.
+     */
+    @Volatile
+    private var tfliteModel: TfliteZeroDayModel? = null
+
+    @Volatile
+    private var tfliteLoaded = false
+
+    private fun mlModel(ctx: Context): TfliteZeroDayModel? {
+        if (!tfliteLoaded) {
+            synchronized(this) {
+                if (!tfliteLoaded) {
+                    tfliteModel = TfliteZeroDayModel.load(ctx)
+                    tfliteLoaded = true
+                }
+            }
+        }
+        return tfliteModel
+    }
+
     fun scan(
         ctx: Context,
         app: AppInfo,
@@ -206,10 +231,12 @@ object ScanOrchestrator {
             deepComplete = deep.complete
         )
         val hits = RuleEngine.evaluate(full, RuleDb.rules)
-        // The ML second opinion, over the same evidence. It can raise a clean
-        // verdict when the whole picture looks malicious without any single rule
-        // firing -- the zero-day case -- and never lowers one.
-        val ml = ZeroDayClassifier.classify(full)
+        // The ML second opinion, over the same evidence, run through the
+        // TensorFlow Lite model when its runtime is present (Kotlin fallback
+        // otherwise). It can raise a clean verdict when the whole picture looks
+        // malicious without any single rule firing -- the zero-day case -- and
+        // never lowers one.
+        val ml = ZeroDayClassifier.classify(full, tflite = mlModel(ctx))
         val verdict = VerdictEngine.decide(
             null, hits, scanCompleted = true, deepCompleted = deep.complete,
             reputation = reputationWithIndicators, ml = ml

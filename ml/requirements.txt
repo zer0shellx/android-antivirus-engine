@@ -1,0 +1,5 @@
+# For train_zeroday_model.py, which builds android-app/.../assets/zeroday.tflite.
+# TensorFlow is only needed to (re)generate the model file, never to run the app.
+# tensorflow-cpu is the lighter build; plain tensorflow works too.
+tensorflow-cpu>=2.16
+numpy>=1.24
