@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.application.services import SignatureService, TelemetryService
 from app.domain.models import Detection
+from app.infrastructure.auth import TenantAuth
 from app.infrastructure.exports import detections_to_csv, detections_to_stix
 from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_fetcher
 from app.infrastructure.reputation import ReputationService
@@ -90,6 +91,31 @@ def create_app(
     # Feed ingestion: on only when a feed key is configured. Injectable so the
     # admin endpoint and the scheduler can be tested with a scripted feed.
     ingestor = feed_ingestor or _build_ingestor(store)
+    # Multi-tenant access control. With no keys configured the backend is open,
+    # exactly as before; the moment any key exists, roles are enforced.
+    auth = TenantAuth.from_env()
+
+    def require(role: str):
+        """A dependency that admits a caller holding at least [role]."""
+
+        def dependency(
+            x_api_key: str | None = Header(default=None),
+            x_admin_key: str | None = Header(default=None),
+        ) -> None:
+            if not auth.configured:
+                return  # open mode: no keys defined
+            principal = auth.principal_for(x_api_key, x_admin_key)
+            if principal is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail="authentication required"
+                )
+            if not principal.can(role):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"role '{role}' required",
+                )
+
+        return dependency
 
     api = FastAPI(title="AVEngine Prototype Backend")
 
@@ -122,16 +148,14 @@ def create_app(
         _start_feed_scheduler(ingestor)
 
     @api.post("/admin/ingest")
-    def admin_ingest(x_admin_key: str | None = Header(default=None)) -> dict:
+    def admin_ingest(_: None = Depends(require("admin"))) -> dict:
         """Run one feed ingestion now, and report what it added.
 
         For an operator or a cron job that would rather drive ingestion on its
-        own schedule than rely on the in-process timer. Gated by the admin key:
-        this endpoint grows the malware database, and an unauthenticated one
-        would let anyone flood it with junk or a chosen hash.
+        own schedule than rely on the in-process timer. Admin-gated: this
+        endpoint grows the malware database, and a lesser role would let anyone
+        who can read the fleet also flood it with junk or a chosen hash.
         """
-        if not ADMIN_KEY or not x_admin_key or not hmac.compare_digest(x_admin_key, ADMIN_KEY):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="admin key required")
         if ingestor is None:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -151,7 +175,7 @@ def create_app(
         return {"status": "ok"}
 
     @api.get("/stats")
-    def get_stats() -> dict:
+    def get_stats(_: None = Depends(require("operator"))) -> dict:
         """Aggregate counts for the dashboard.
 
         Separate from `GET /signatures` on purpose: that returns the whole
@@ -191,18 +215,13 @@ def create_app(
             )
         return reputation.lookup(h).as_dict()
 
-    def _require_admin(x_admin_key: str | None) -> None:
-        if not ADMIN_KEY or not x_admin_key or not hmac.compare_digest(x_admin_key, ADMIN_KEY):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="admin key required")
-
     @api.get("/export/detections.csv")
-    def export_csv(x_admin_key: str | None = Header(default=None)) -> Response:
+    def export_csv(_: None = Depends(require("operator"))) -> Response:
         """The fleet's detections as CSV, for a spreadsheet or a blocklist.
 
-        Admin-gated: this is the fleet's threat data, and an open export would
+        Operator-gated: this is the fleet's threat data, and an open export would
         hand an attacker a map of what every device has caught.
         """
-        _require_admin(x_admin_key)
         records = telemetry_service.recent_detections(limit=500)
         body = detections_to_csv(records)
         return Response(
@@ -212,14 +231,13 @@ def create_app(
         )
 
     @api.get("/export/stix.json")
-    def export_stix(x_admin_key: str | None = Header(default=None)) -> dict:
+    def export_stix(_: None = Depends(require("operator"))) -> dict:
         """The detected indicators as a STIX 2.1 bundle, for a threat-intel platform.
 
         One indicator per distinct hash, each tagged with the MITRE ATT&CK
         techniques its category maps to, so the export drops into the shared
         vocabulary other tools already use.
         """
-        _require_admin(x_admin_key)
         records = telemetry_service.recent_detections(limit=500)
         return detections_to_stix(records)
 
@@ -306,7 +324,7 @@ def create_app(
     @api.post("/telemetry", status_code=status.HTTP_201_CREATED)
     def post_telemetry(
         detection: DetectionIn,
-        _: None = Depends(_require_api_key),
+        _: None = Depends(require("device")),
     ) -> TelemetryAck:
         detection_id = telemetry_service.record_detection(
             Detection(
@@ -317,7 +335,7 @@ def create_app(
         return TelemetryAck(id=detection_id, status="recorded")
 
     @api.get("/telemetry")
-    def get_telemetry(limit: int = 100) -> list[dict]:
+    def get_telemetry(limit: int = 100, _: None = Depends(require("operator"))) -> list[dict]:
         try:
             detections = telemetry_service.recent_detections(limit=limit)
         except ValueError as exc:
@@ -325,7 +343,7 @@ def create_app(
         return [_asdict(detection) for detection in detections]
 
     @api.get("/devices")
-    def get_devices(limit: int = 100) -> list[dict]:
+    def get_devices(limit: int = 100, _: None = Depends(require("operator"))) -> list[dict]:
         try:
             devices = telemetry_service.device_statuses(limit=limit)
         except ValueError as exc:
