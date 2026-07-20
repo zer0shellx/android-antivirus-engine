@@ -71,6 +71,31 @@ To exercise the detection end to end, run any app that uses
 array); its unpacked classes appear in an anonymous region and
 `RuntimeScanner.scanPackage(pkg)` reports `unpackedDex >= 1`.
 
+## Live network monitoring
+
+Alongside memory, the runtime layer reads an app's **live network connections**
+— the behavioural half of the brief without the risk of a traffic-intercepting
+VPN. It only *observes* the kernel's socket tables, so it can never break
+connectivity.
+
+`/proc/<pid>/net/tcp` lists the whole device's sockets (all apps share one
+network namespace), so a connection is tied to its app by the **uid** column.
+`RuntimeNetworkMonitor` reads the target's uid from `/proc/<pid>/status`, then
+keeps only the rows that uid owns, and picks out established connections to
+routable public addresses — the app talking to the internet right now.
+
+Verify on the emulator:
+
+```sh
+adb shell su -c "cat /proc/<pid>/status | grep Uid"      # the app's uid
+adb shell su -c "cat /proc/<pid>/net/tcp"                # the socket table
+# rows in state 01 (ESTABLISHED) owned by that uid, with a routable
+# rem_address, are the app's live internet connections.
+```
+
+The address column is the classic trap: `0100007F` is `127.0.0.1`, stored
+little-endian. The parser is pinned to that in tests.
+
 ### If `su` is unavailable
 
 Some images have root adbd but no `su` binary for apps to call. Options, in order
