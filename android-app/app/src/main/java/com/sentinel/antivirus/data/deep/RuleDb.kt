@@ -168,6 +168,7 @@ object RuleDb {
             severity = o.getString("severity"),
             score = o.getInt("score"),
             description = o.optString("description"),
+            attackTechniques = strings(o.optJSONArray("attack")),
             permissionsAll = strings(o.optJSONArray("permissions_all")),
             permissionsAny = strings(o.optJSONArray("permissions_any")),
             stringsAll = strings(o.optJSONArray("strings_all")),

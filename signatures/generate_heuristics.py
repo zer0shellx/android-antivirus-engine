@@ -23,6 +23,7 @@ is exactly the false-positive engine this design exists to avoid.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -139,6 +140,16 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
     missing = REQUIRED - rule.keys()
     if missing:
         return f"missing {', '.join(sorted(missing))}"
+
+    # ATT&CK tags are metadata, not a condition: a list of technique ids like
+    # T1636 or T1636.004. Validated so a typo does not ship a dead reference.
+    attack = rule.get("attack")
+    if attack is not None:
+        if not isinstance(attack, list) or not attack:
+            return "attack must be a non-empty list of technique ids"
+        for technique in attack:
+            if not re.fullmatch(r"T\d{4}(\.\d{3})?", str(technique)):
+                return f"attack id '{technique}' is not a MITRE technique (e.g. T1636)"
 
     if rule["id"] in seen_ids:
         return "duplicate id"

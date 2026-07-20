@@ -35,6 +35,16 @@ data class ScanVerdict(
     val hits: List<RuleHit> = emptyList()
 ) {
     val isThreat: Boolean get() = verdict == Verdict.MALICIOUS || verdict == Verdict.HIGH_RISK
+
+    /**
+     * The distinct MITRE ATT&CK techniques of every rule that fired.
+     *
+     * Lets a verdict be described in the standard technique vocabulary -- what
+     * the app was caught *doing* -- and feeds the same identifiers the backend
+     * exports in its STIX bundle.
+     */
+    val attackTechniques: List<String>
+        get() = hits.flatMap { it.rule.attackTechniques }.distinct()
 }
 
 /**

@@ -1,8 +1,12 @@
 {
-  "version": 9,
+  "version": 10,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
+      "attack": [
+        "T1636.004",
+        "T1582"
+      ],
       "name": "SMS interception with hidden delivery",
       "category": "trojan",
       "severity": "high",
@@ -19,6 +23,10 @@
     },
     {
       "id": "ACCESSIBILITY_ABUSE",
+      "attack": [
+        "T1417",
+        "T1626"
+      ],
       "name": "Accessibility service used for input control",
       "category": "spyware",
       "severity": "high",
@@ -36,6 +44,10 @@
     },
     {
       "id": "OVERLAY_PHISHING",
+      "attack": [
+        "T1417.002",
+        "T1516"
+      ],
       "name": "Screen overlay combined with input capture",
       "category": "trojan",
       "severity": "high",
@@ -53,6 +65,9 @@
     },
     {
       "id": "DYNAMIC_CODE_LOADING",
+      "attack": [
+        "T1407"
+      ],
       "name": "Loads code at runtime",
       "category": "trojan",
       "severity": "high",
@@ -67,6 +82,10 @@
     },
     {
       "id": "SIDELOADED_DYNAMIC_LOADER",
+      "attack": [
+        "T1407",
+        "T1644"
+      ],
       "name": "Sideloaded app that loads remote code",
       "category": "trojan",
       "severity": "high",
@@ -80,6 +99,10 @@
     },
     {
       "id": "ROOT_DETECTION_OR_ABUSE",
+      "attack": [
+        "T1626",
+        "T1633"
+      ],
       "name": "Probes for root access",
       "category": "trojan",
       "severity": "medium",
@@ -95,6 +118,9 @@
     },
     {
       "id": "PACKED_PAYLOAD",
+      "attack": [
+        "T1406"
+      ],
       "name": "High-entropy payload bundled in the APK",
       "category": "trojan",
       "severity": "medium",
@@ -104,6 +130,10 @@
     },
     {
       "id": "NATIVE_PLUS_LOADER",
+      "attack": [
+        "T1407",
+        "T1575"
+      ],
       "name": "Native libraries with runtime code loading",
       "category": "trojan",
       "severity": "medium",
@@ -117,6 +147,10 @@
     },
     {
       "id": "DEVICE_ADMIN_PERSISTENCE",
+      "attack": [
+        "T1626",
+        "T1629.002"
+      ],
       "name": "Requests device administrator rights",
       "category": "trojan",
       "severity": "high",
@@ -131,6 +165,9 @@
     },
     {
       "id": "PREMIUM_SMS_ABUSE",
+      "attack": [
+        "T1448"
+      ],
       "name": "Silent premium SMS",
       "category": "trojan",
       "severity": "high",
@@ -149,6 +186,10 @@
     },
     {
       "id": "CONTACT_EXFILTRATION",
+      "attack": [
+        "T1636.003",
+        "T1437"
+      ],
       "name": "Reads contacts and talks to the network",
       "category": "spyware",
       "severity": "medium",
@@ -165,6 +206,9 @@
     },
     {
       "id": "LOCATION_TRACKING_BACKGROUND",
+      "attack": [
+        "T1430"
+      ],
       "name": "Background location tracking",
       "category": "spyware",
       "severity": "medium",
@@ -180,6 +224,10 @@
     },
     {
       "id": "CALL_RECORDING",
+      "attack": [
+        "T1429",
+        "T1512"
+      ],
       "name": "Records audio during calls",
       "category": "spyware",
       "severity": "high",
@@ -197,6 +245,9 @@
     },
     {
       "id": "PACKAGE_INSTALL_ABUSE",
+      "attack": [
+        "T1644"
+      ],
       "name": "Can install other applications",
       "category": "trojan",
       "severity": "high",
@@ -213,6 +264,9 @@
     },
     {
       "id": "HIDDEN_LAUNCHER_ICON",
+      "attack": [
+        "T1628.002"
+      ],
       "name": "Hides its own launcher icon",
       "category": "spyware",
       "severity": "high",
@@ -234,6 +288,9 @@
     },
     {
       "id": "SIGNER_CHANGED",
+      "attack": [
+        "T1631.001"
+      ],
       "name": "Signing key changed since we last saw this app",
       "category": "trojan",
       "severity": "high",
@@ -279,6 +336,9 @@
     },
     {
       "id": "API_SMS_SEND_STRUCTURAL",
+      "attack": [
+        "T1582"
+      ],
       "name": "Calls the SMS sending API directly",
       "category": "trojan",
       "severity": "high",
@@ -295,6 +355,9 @@
     },
     {
       "id": "API_REFLECTION_INVOKE",
+      "attack": [
+        "T1407"
+      ],
       "name": "Invokes methods by reflection",
       "category": "trojan",
       "severity": "medium",
@@ -314,6 +377,9 @@
     },
     {
       "id": "API_DYNAMIC_LOADER_STRUCTURAL",
+      "attack": [
+        "T1407"
+      ],
       "name": "Loads external code through a class loader",
       "category": "trojan",
       "severity": "high",
@@ -327,6 +393,9 @@
     },
     {
       "id": "API_RUNTIME_EXEC",
+      "attack": [
+        "T1575"
+      ],
       "name": "Executes shell commands",
       "category": "trojan",
       "severity": "high",
@@ -354,6 +423,9 @@
     },
     {
       "id": "API_ACCESSIBILITY_CONTROL",
+      "attack": [
+        "T1417"
+      ],
       "name": "Drives the screen through the accessibility API",
       "category": "spyware",
       "severity": "high",
@@ -370,6 +442,9 @@
     },
     {
       "id": "HARDCODED_IP_ENDPOINTS",
+      "attack": [
+        "T1437"
+      ],
       "name": "Talks to hardcoded IP addresses",
       "category": "trojan",
       "severity": "medium",
@@ -379,6 +454,9 @@
     },
     {
       "id": "THROWAWAY_TLD_ENDPOINTS",
+      "attack": [
+        "T1481"
+      ],
       "name": "Contacts domains on throwaway TLDs",
       "category": "trojan",
       "severity": "medium",
@@ -388,6 +466,9 @@
     },
     {
       "id": "CRYPTO_WALLET_EMBEDDED",
+      "attack": [
+        "T1642"
+      ],
       "name": "Embeds a cryptocurrency wallet address",
       "category": "trojan",
       "severity": "high",
@@ -407,6 +488,10 @@
     },
     {
       "id": "NETWORK_EXFIL_TO_THROWAWAY_DOMAIN",
+      "attack": [
+        "T1437",
+        "T1481"
+      ],
       "name": "Reads private data and contacts a throwaway domain",
       "category": "spyware",
       "severity": "high",
@@ -421,6 +506,9 @@
     },
     {
       "id": "CLEARTEXT_ENDPOINTS",
+      "attack": [
+        "T1437"
+      ],
       "name": "Sends traffic over plain HTTP",
       "category": "pua",
       "severity": "low",
@@ -430,6 +518,9 @@
     },
     {
       "id": "DEBUGGABLE_RELEASE",
+      "attack": [
+        "T1626"
+      ],
       "name": "Shipped with debugging enabled",
       "category": "pua",
       "severity": "medium",
@@ -482,6 +573,9 @@
     },
     {
       "id": "BOOT_PERSISTENCE_RECEIVER",
+      "attack": [
+        "T1398"
+      ],
       "name": "Starts itself when the device boots",
       "category": "trojan",
       "severity": "medium",
@@ -523,6 +617,9 @@
     },
     {
       "id": "NATIVE_ANTI_DEBUG",
+      "attack": [
+        "T1633"
+      ],
       "name": "Native code resists debugging",
       "category": "trojan",
       "severity": "medium",
@@ -535,6 +632,9 @@
     },
     {
       "id": "NATIVE_RAW_SOCKETS",
+      "attack": [
+        "T1509"
+      ],
       "name": "Native code opens its own network connections",
       "category": "spyware",
       "severity": "medium",
@@ -566,6 +666,10 @@
     },
     {
       "id": "EVASION_HIDDEN_DEX",
+      "attack": [
+        "T1407",
+        "T1406"
+      ],
       "name": "Executable code hidden outside the code path",
       "category": "trojan",
       "severity": "high",
@@ -575,6 +679,10 @@
     },
     {
       "id": "EVASION_HIDDEN_NATIVE",
+      "attack": [
+        "T1407",
+        "T1575"
+      ],
       "name": "Native library hidden outside lib/",
       "category": "trojan",
       "severity": "high",
@@ -584,6 +692,9 @@
     },
     {
       "id": "EVASION_PACKED_SIDELOADED",
+      "attack": [
+        "T1406"
+      ],
       "name": "Packed code from an unknown source",
       "category": "trojan",
       "severity": "high",
@@ -622,6 +733,9 @@
     },
     {
       "id": "EVASION_SANDBOX_AWARE",
+      "attack": [
+        "T1633.001"
+      ],
       "name": "Checks whether it is running in an emulator",
       "category": "trojan",
       "severity": "medium",
@@ -637,6 +751,9 @@
     },
     {
       "id": "EVASION_ANTIVIRUS_AWARE",
+      "attack": [
+        "T1629.001"
+      ],
       "name": "Looks for installed security products",
       "category": "trojan",
       "severity": "high",
@@ -664,6 +781,9 @@
     },
     {
       "id": "SPLIT_SIGNER_MISMATCH",
+      "attack": [
+        "T1631.001"
+      ],
       "name": "Split APK signed by a different key than the base",
       "category": "trojan",
       "severity": "high",
@@ -673,6 +793,10 @@
     },
     {
       "id": "TAINT_DEVICE_ID_TO_NETWORK",
+      "attack": [
+        "T1426",
+        "T1437"
+      ],
       "name": "Device identifier sent to the network",
       "category": "spyware",
       "severity": "high",
@@ -685,6 +809,10 @@
     },
     {
       "id": "TAINT_LOCATION_TO_NETWORK",
+      "attack": [
+        "T1430",
+        "T1437"
+      ],
       "name": "Location sent to the network",
       "category": "spyware",
       "severity": "high",
@@ -697,6 +825,10 @@
     },
     {
       "id": "TAINT_PII_TO_NETWORK",
+      "attack": [
+        "T1636.003",
+        "T1437"
+      ],
       "name": "Contacts or accounts sent to the network",
       "category": "spyware",
       "severity": "high",
@@ -710,6 +842,10 @@
     },
     {
       "id": "TAINT_ANY_TO_SMS",
+      "attack": [
+        "T1636",
+        "T1582"
+      ],
       "name": "Sensitive data sent out over SMS",
       "category": "trojan",
       "severity": "high",
@@ -728,6 +864,9 @@
     },
     {
       "id": "REPUTATION_MALICIOUS_ENDPOINT",
+      "attack": [
+        "T1437.001"
+      ],
       "name": "Contacts a known-malicious server",
       "category": "trojan",
       "severity": "high",

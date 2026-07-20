@@ -73,10 +73,11 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 9
+version: 10
 
 rules:
   - id: SMS_INTERCEPTION
+    attack: ["T1636.004", "T1582"]
     name: "SMS interception with hidden delivery"
     category: trojan
     severity: high
@@ -92,6 +93,7 @@ rules:
       - "android.provider.Telephony.SMS_RECEIVED"
 
   - id: ACCESSIBILITY_ABUSE
+    attack: ["T1417", "T1626"]
     name: "Accessibility service used for input control"
     category: spyware
     severity: high
@@ -108,6 +110,7 @@ rules:
       - "onAccessibilityEvent"
 
   - id: OVERLAY_PHISHING
+    attack: ["T1417.002", "T1516"]
     name: "Screen overlay combined with input capture"
     category: trojan
     severity: high
@@ -123,6 +126,7 @@ rules:
       - "WindowManager"
 
   - id: DYNAMIC_CODE_LOADING
+    attack: ["T1407"]
     name: "Loads code at runtime"
     category: trojan
     severity: high
@@ -138,6 +142,7 @@ rules:
       - "dalvik.system.DexFile"
 
   - id: SIDELOADED_DYNAMIC_LOADER
+    attack: ["T1407", "T1644"]
     name: "Sideloaded app that loads remote code"
     category: trojan
     severity: high
@@ -152,6 +157,7 @@ rules:
       - "InMemoryDexClassLoader"
 
   - id: ROOT_DETECTION_OR_ABUSE
+    attack: ["T1626", "T1633"]
     name: "Probes for root access"
     category: trojan
     severity: medium
@@ -167,6 +173,7 @@ rules:
       - "RootTools"
 
   - id: PACKED_PAYLOAD
+    attack: ["T1406"]
     name: "High-entropy payload bundled in the APK"
     category: trojan
     severity: medium
@@ -178,6 +185,7 @@ rules:
     entropy_above: 7.8
 
   - id: NATIVE_PLUS_LOADER
+    attack: ["T1407", "T1575"]
     name: "Native libraries with runtime code loading"
     category: trojan
     severity: medium
@@ -192,6 +200,7 @@ rules:
       - "System.loadLibrary"
 
   - id: DEVICE_ADMIN_PERSISTENCE
+    attack: ["T1626", "T1629.002"]
     name: "Requests device administrator rights"
     category: trojan
     severity: high
@@ -207,6 +216,7 @@ rules:
       - "resetPassword"
 
   - id: PREMIUM_SMS_ABUSE
+    attack: ["T1448"]
     name: "Silent premium SMS"
     category: trojan
     severity: high
@@ -223,6 +233,7 @@ rules:
       - "SMS_DELIVER"
 
   - id: CONTACT_EXFILTRATION
+    attack: ["T1636.003", "T1437"]
     name: "Reads contacts and talks to the network"
     category: spyware
     severity: medium
@@ -237,6 +248,7 @@ rules:
       - "java.net.URL"
 
   - id: LOCATION_TRACKING_BACKGROUND
+    attack: ["T1430"]
     name: "Background location tracking"
     category: spyware
     severity: medium
@@ -250,6 +262,7 @@ rules:
       - "FusedLocationProviderClient"
 
   - id: CALL_RECORDING
+    attack: ["T1429", "T1512"]
     name: "Records audio during calls"
     category: spyware
     severity: high
@@ -264,6 +277,7 @@ rules:
       - "PhoneStateListener"
 
   - id: PACKAGE_INSTALL_ABUSE
+    attack: ["T1644"]
     name: "Can install other applications"
     category: trojan
     severity: high
@@ -279,6 +293,7 @@ rules:
       - "REQUEST_INSTALL_PACKAGES"
 
   - id: HIDDEN_LAUNCHER_ICON
+    attack: ["T1628.002"]
     name: "Hides its own launcher icon"
     category: spyware
     severity: high
@@ -315,6 +330,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: SIGNER_CHANGED
+    attack: ["T1631.001"]
     name: "Signing key changed since we last saw this app"
     category: trojan
     severity: high
@@ -380,6 +396,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: API_SMS_SEND_STRUCTURAL
+    attack: ["T1582"]
     name: "Calls the SMS sending API directly"
     category: trojan
     severity: high
@@ -395,6 +412,7 @@ rules:
       - "Landroid/telephony/SmsManager;->sendDataMessage"
 
   - id: API_REFLECTION_INVOKE
+    attack: ["T1407"]
     name: "Invokes methods by reflection"
     category: trojan
     severity: medium
@@ -417,6 +435,7 @@ rules:
       - "dalvik.system.DexFile"
 
   - id: API_DYNAMIC_LOADER_STRUCTURAL
+    attack: ["T1407"]
     name: "Loads external code through a class loader"
     category: trojan
     severity: high
@@ -432,6 +451,7 @@ rules:
       - "Ldalvik/system/BaseDexClassLoader;"
 
   - id: API_RUNTIME_EXEC
+    attack: ["T1575"]
     name: "Executes shell commands"
     category: trojan
     severity: high
@@ -460,6 +480,7 @@ rules:
       - "Ldalvik/system/InMemoryDexClassLoader;"
 
   - id: API_ACCESSIBILITY_CONTROL
+    attack: ["T1417"]
     name: "Drives the screen through the accessibility API"
     category: spyware
     severity: high
@@ -483,6 +504,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: HARDCODED_IP_ENDPOINTS
+    attack: ["T1437"]
     name: "Talks to hardcoded IP addresses"
     category: trojan
     severity: medium
@@ -495,6 +517,7 @@ rules:
     ioc_ips_min: 1
 
   - id: THROWAWAY_TLD_ENDPOINTS
+    attack: ["T1481"]
     name: "Contacts domains on throwaway TLDs"
     category: trojan
     severity: medium
@@ -507,6 +530,7 @@ rules:
     ioc_suspicious_tld_min: 1
 
   - id: CRYPTO_WALLET_EMBEDDED
+    attack: ["T1642"]
     name: "Embeds a cryptocurrency wallet address"
     category: trojan
     severity: high
@@ -530,6 +554,7 @@ rules:
     ioc_ips_min: 1
 
   - id: NETWORK_EXFIL_TO_THROWAWAY_DOMAIN
+    attack: ["T1437", "T1481"]
     name: "Reads private data and contacts a throwaway domain"
     category: spyware
     severity: high
@@ -543,6 +568,7 @@ rules:
     ioc_suspicious_tld_min: 1
 
   - id: CLEARTEXT_ENDPOINTS
+    attack: ["T1437"]
     name: "Sends traffic over plain HTTP"
     category: pua
     severity: low
@@ -562,6 +588,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: DEBUGGABLE_RELEASE
+    attack: ["T1626"]
     name: "Shipped with debugging enabled"
     category: pua
     severity: medium
@@ -619,6 +646,7 @@ rules:
     permissions_any: ["Accessibility", "Overlay"]
 
   - id: BOOT_PERSISTENCE_RECEIVER
+    attack: ["T1398"]
     name: "Starts itself when the device boots"
     category: trojan
     severity: medium
@@ -664,6 +692,7 @@ rules:
     native_imports_any: ["dlopen", "dlsym"]
 
   - id: NATIVE_ANTI_DEBUG
+    attack: ["T1633"]
     name: "Native code resists debugging"
     category: trojan
     severity: medium
@@ -675,6 +704,7 @@ rules:
     native_imports_any: ["ptrace", "prctl"]
 
   - id: NATIVE_RAW_SOCKETS
+    attack: ["T1509"]
     name: "Native code opens its own network connections"
     category: spyware
     severity: medium
@@ -713,6 +743,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: EVASION_HIDDEN_DEX
+    attack: ["T1407", "T1406"]
     name: "Executable code hidden outside the code path"
     category: trojan
     severity: high
@@ -725,6 +756,7 @@ rules:
     hidden_payload: true
 
   - id: EVASION_HIDDEN_NATIVE
+    attack: ["T1407", "T1575"]
     name: "Native library hidden outside lib/"
     category: trojan
     severity: high
@@ -736,6 +768,7 @@ rules:
     hidden_payload_format: "elf"
 
   - id: EVASION_PACKED_SIDELOADED
+    attack: ["T1406"]
     name: "Packed code from an unknown source"
     category: trojan
     severity: high
@@ -786,6 +819,7 @@ rules:
     archive_malformed: true
 
   - id: EVASION_SANDBOX_AWARE
+    attack: ["T1633.001"]
     name: "Checks whether it is running in an emulator"
     category: trojan
     severity: medium
@@ -810,6 +844,7 @@ rules:
       - "Landroid/os/Build;->getRadioVersion"
 
   - id: EVASION_ANTIVIRUS_AWARE
+    attack: ["T1629.001"]
     name: "Looks for installed security products"
     category: trojan
     severity: high
@@ -852,6 +887,7 @@ rules:
     native_libs_min: 1
 
   - id: SPLIT_SIGNER_MISMATCH
+    attack: ["T1631.001"]
     name: "Split APK signed by a different key than the base"
     category: trojan
     severity: high
@@ -870,6 +906,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: TAINT_DEVICE_ID_TO_NETWORK
+    attack: ["T1426", "T1437"]
     name: "Device identifier sent to the network"
     category: spyware
     severity: high
@@ -884,6 +921,7 @@ rules:
     taint_sink: "network"
 
   - id: TAINT_LOCATION_TO_NETWORK
+    attack: ["T1430", "T1437"]
     name: "Location sent to the network"
     category: spyware
     severity: high
@@ -898,6 +936,7 @@ rules:
     taint_sink: "network"
 
   - id: TAINT_PII_TO_NETWORK
+    attack: ["T1636.003", "T1437"]
     name: "Contacts or accounts sent to the network"
     category: spyware
     severity: high
@@ -911,6 +950,7 @@ rules:
     taint_sink: "network"
 
   - id: TAINT_ANY_TO_SMS
+    attack: ["T1636", "T1582"]
     name: "Sensitive data sent out over SMS"
     category: trojan
     severity: high
@@ -943,6 +983,7 @@ rules:
     reputation_malicious_min: 2
 
   - id: REPUTATION_MALICIOUS_ENDPOINT
+    attack: ["T1437.001"]
     name: "Contacts a known-malicious server"
     category: trojan
     severity: high

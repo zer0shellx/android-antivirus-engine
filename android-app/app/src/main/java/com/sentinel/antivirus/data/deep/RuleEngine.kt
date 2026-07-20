@@ -69,6 +69,15 @@ data class Rule(
     val severity: String,
     val score: Int,
     val description: String,
+    /**
+     * MITRE ATT&CK for Mobile technique ids this rule maps to, e.g. `T1636`.
+     *
+     * Per-rule and specific, unlike the backend's category-level export mapping:
+     * a rule knows exactly which behaviour it catches, so it can name the precise
+     * technique. Surfaced in the verdict so a finding lands in the shared
+     * vocabulary defenders reason with.
+     */
+    val attackTechniques: List<String> = emptyList(),
     val permissionsAll: List<String> = emptyList(),
     val permissionsAny: List<String> = emptyList(),
     val stringsAll: List<String> = emptyList(),
