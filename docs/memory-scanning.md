@@ -123,6 +123,28 @@ shows up as a child process named `su`/`sh` under the app's pid, and
 `RuntimeProcessMonitor.monitorPackage(pkg)` reports `requestedRoot` /
 `spawnedShell`.
 
+## File-access monitoring
+
+The fourth runtime monitor watches the files an app has **open**. Android gives
+every app a private directory under `/data/data/<package>/` that no other app may
+read; an open descriptor pointing into a package that is not the app's own means
+it crossed that line — reading another app's databases, tokens or messages. That
+is the core of spyware, and there is no permission for it, so it appears only
+here, as a live open file.
+
+`FileAccessMonitor` reads the process's package from its cmdline, lists
+`/proc/<pid>/fd`, resolves each descriptor, and flags any file under another
+package's data directory (or a protected system store). The app's own files,
+framework files, libraries, device nodes and sockets are all ordinary and stay
+quiet.
+
+Verify on the emulator:
+
+```sh
+adb shell su -c "ls -l /proc/<pid>/fd"     # each fd -> the file it points to
+# a target under /data/data/<other-package>/ is the app reading data not its own.
+```
+
 ### If `su` is unavailable
 
 Some images have root adbd but no `su` binary for apps to call. Options, in order
