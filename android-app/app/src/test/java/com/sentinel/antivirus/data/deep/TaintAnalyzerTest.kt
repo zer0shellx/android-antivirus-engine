@@ -29,8 +29,12 @@ class TaintAnalyzerTest {
     private val TOSTRING = "Ljava/lang/StringBuilder;->toString"
     private val LOG = "Landroid/util/Log;->d"
 
-    private fun method(vararg insns: DexInsn, registers: Int = 8, ref: String = "Lapp/A;->m") =
-        DexMethod(ref, registers, insns.toList())
+    private fun method(
+        vararg insns: DexInsn,
+        registers: Int = 8,
+        params: Int = 0,
+        ref: String = "Lapp/A;->m"
+    ) = DexMethod(ref, registers, params, insns.toList())
 
     private fun flows(vararg insns: DexInsn): List<TaintFlow> =
         TaintAnalyzer.analyzeMethods(listOf(method(*insns))).flows
@@ -150,16 +154,17 @@ class TaintAnalyzerTest {
     }
 
     @Test
-    fun `source and sink in different methods do not link`() {
-        // The honest limit of intraprocedural analysis, pinned so nobody expects
-        // more than it delivers: the read and the send are in separate methods,
-        // so the value is not followed across the boundary.
+    fun `unrelated reads and sends in separate methods do not invent a flow`() {
+        // A method that only reads the IMEI and a method that only opens a
+        // connection to a constant, with no data passed between them, is not a
+        // leak. The interprocedural analysis must not manufacture one.
         val reader = method(
             invoke(GET_IMEI, 1),
             DexInsn.MoveResult(0),
             ref = "Lapp/A;->read"
         )
         val sender = method(
+            DexInsn.Clobber(0),
             invoke(OPEN_CONN, 0),
             ref = "Lapp/A;->send"
         )
@@ -167,6 +172,127 @@ class TaintAnalyzerTest {
         val result = TaintAnalyzer.analyzeMethods(listOf(reader, sender)).flows
 
         assertTrue(result.isEmpty())
+    }
+
+    // ---- interprocedural: the leak crosses methods -------------------------
+
+    @Test
+    fun `a leak through a sink helper is followed across the call`() {
+        // caller: imei = getImei(); leak(imei)
+        // leak(p0): new URL(p0)   -- p0 is param 0, in the last register
+        val caller = method(
+            invoke(GET_IMEI, 3),
+            DexInsn.MoveResult(0),        // v0 = imei
+            invoke("Lapp/A;->leak", 0),   // leak(v0)  -- calls the app's own method
+            registers = 4,
+            ref = "Lapp/A;->caller"
+        )
+        // leak has 1 parameter; with registers=2 the param sits in v1.
+        val leak = method(
+            invoke(URL_INIT, 0, 1),       // new URL(p0)   (v1 is the parameter)
+            registers = 2,
+            params = 1,
+            ref = "Lapp/A;->leak"
+        )
+
+        val result = TaintAnalyzer.analyzeMethods(listOf(caller, leak)).flows
+
+        assertTrue(
+            "leak through a helper was not followed: $result",
+            result.any { it.source == "device-id" && it.sink == "network" }
+        )
+    }
+
+    @Test
+    fun `a leak through a source helper is followed across the call`() {
+        // caller: id = readId(); new URL(id)
+        // readId(): return getImei()
+        val caller = method(
+            invoke("Lapp/A;->readId"),    // id = readId()
+            DexInsn.MoveResult(0),
+            invoke(OPEN_CONN, 0),         // openConnection(id)
+            registers = 4,
+            ref = "Lapp/A;->caller"
+        )
+        val readId = method(
+            invoke(GET_IMEI, 0),
+            DexInsn.MoveResult(0),
+            DexInsn.Return(0),            // returns the imei
+            registers = 2,
+            ref = "Lapp/A;->readId"
+        )
+
+        val result = TaintAnalyzer.analyzeMethods(listOf(caller, readId)).flows
+
+        assertTrue(
+            "source helper's return taint not tracked: $result",
+            result.any { it.source == "device-id" && it.sink == "network" }
+        )
+    }
+
+    @Test
+    fun `a leak laundered through a chain of helpers is followed`() {
+        // caller: send(wrap(readId()))    -- three hops, source in one, sink in
+        // another, a pass-through in the middle.
+        val caller = method(
+            invoke("Lapp/A;->readId"),
+            DexInsn.MoveResult(0),
+            invoke("Lapp/A;->wrap", 0),   // wrap(id) -> passes it through
+            DexInsn.MoveResult(1),
+            invoke("Lapp/A;->send", 1),   // send(wrapped)
+            registers = 4,
+            ref = "Lapp/A;->caller"
+        )
+        val readId = method(
+            invoke(GET_IMEI, 0),
+            DexInsn.MoveResult(0),
+            DexInsn.Return(0),
+            registers = 2,
+            ref = "Lapp/A;->readId"
+        )
+        val wrap = method(
+            DexInsn.Return(1),            // returns its parameter unchanged
+            registers = 2,
+            params = 1,
+            ref = "Lapp/A;->wrap"
+        )
+        val send = method(
+            invoke(OPEN_CONN, 1),         // opens a connection with the parameter
+            registers = 2,
+            params = 1,
+            ref = "Lapp/A;->send"
+        )
+
+        val result = TaintAnalyzer.analyzeMethods(listOf(caller, readId, wrap, send)).flows
+
+        assertTrue(
+            "multi-hop leak not followed: $result",
+            result.any { it.source == "device-id" && it.sink == "network" }
+        )
+    }
+
+    @Test
+    fun `a helper that drops its parameter does not carry taint`() {
+        // sink helper that ignores its argument and sends a constant: passing it
+        // tainted data is not a leak, and the summary must reflect that.
+        val caller = method(
+            invoke(GET_IMEI, 3),
+            DexInsn.MoveResult(0),
+            invoke("Lapp/A;->ignore", 0),
+            registers = 4,
+            ref = "Lapp/A;->caller"
+        )
+        val ignore = method(
+            DexInsn.Clobber(1),           // overwrites the parameter register
+            invoke(OPEN_CONN, 1),         // sends the constant, not the param
+            registers = 2,
+            params = 1,
+            ref = "Lapp/A;->ignore"
+        )
+
+        val result = TaintAnalyzer.analyzeMethods(listOf(caller, ignore)).flows
+
+        assertTrue("a dropped parameter must not leak: $result", result.isEmpty())
     }
 
     // ---- SMS exfiltration --------------------------------------------------

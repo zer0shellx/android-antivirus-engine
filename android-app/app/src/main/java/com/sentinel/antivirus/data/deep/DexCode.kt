@@ -35,14 +35,29 @@ internal sealed interface DexInsn {
 
     /** An opcode that writes a fresh constant/object into [dest], clearing it. */
     data class Clobber(val dest: Int) : DexInsn
+
+    /** `return*` of a value in [reg]. return-void carries no register and is skipped. */
+    data class Return(val reg: Int) : DexInsn
 }
 
-/** A method's body: how many registers it uses, and its instruction stream. */
+/**
+ * A method's body: its register count, how many of those hold incoming
+ * parameters, and its instruction stream.
+ *
+ * [paramCount] is what makes cross-method analysis possible. Dalvik places a
+ * method's arguments in the *last* [paramCount] registers of its frame, so
+ * knowing that count is how the analysis maps "argument 2 at the call site" to
+ * "the value this method treats as its second parameter".
+ */
 internal data class DexMethod(
     val ref: String?,
     val registerCount: Int,
+    val paramCount: Int,
     val instructions: List<DexInsn>
-)
+) {
+    /** Register index where the incoming parameters begin. */
+    val firstParamRegister: Int get() = registerCount - paramCount
+}
 
 /**
  * Walks a DEX file down to individual method bodies and decodes their bytecode.
@@ -237,8 +252,11 @@ internal object DexCode {
     ): DexMethod? {
         if (offset < HEADER_MIN || offset + 16 > bytes.size) return null
         val registers = readU2(bytes, offset)
+        val ins = readU2(bytes, offset + 2) // ins_size: incoming parameter registers
         val insnsSize = readU4(bytes, offset + 12)
-        if (registers < 0 || insnsSize < 0 || insnsSize > MAX_CODE_UNITS) return null
+        if (registers < 0 || ins < 0 || ins > registers || insnsSize < 0 || insnsSize > MAX_CODE_UNITS) {
+            return null
+        }
         val insnsStart = offset + 16
         if (insnsStart + insnsSize.toLong() * 2 > bytes.size) return null
 
@@ -264,13 +282,17 @@ internal object DexCode {
             cu += if (width <= 0) 1 else width // never advance by zero
             count++
         }
-        return DexMethod(ref, registers, insns)
+        return DexMethod(ref, registers, ins, insns)
     }
 
     /** Decodes the opcodes taint cares about; null for everything else. */
     private fun decodeOne(bytes: ByteArray, base: Int, opcode: Int, refs: List<String?>): DexInsn? = when (opcode) {
         // move-result / -wide / -object: 11x, dest in the high byte.
         0x0A, 0x0B, 0x0C -> DexInsn.MoveResult(bytes[base + 1].toInt() and 0xFF)
+
+        // return / -wide / -object: 11x, the returned register in the high byte.
+        // return-void (0x0E) carries nothing and is left undecoded.
+        0x0F, 0x10, 0x11 -> DexInsn.Return(bytes[base + 1].toInt() and 0xFF)
 
         // move / move-object / move-wide: 12x, dest low nibble, src high nibble.
         0x01, 0x04, 0x07 -> {
