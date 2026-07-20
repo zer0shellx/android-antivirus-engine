@@ -15,6 +15,7 @@ object Prefs {
     private const val K_PROTECTION = "protection_on"
     private const val K_SHIELD = "shield_on"
     private const val K_DEVICE_ID = "device_id"
+    private const val K_INTEGRITY_KEY = "integrity_key"
     private const val K_BACKEND_URL = "backend_url"
     private const val K_LAST_SYNC = "last_signature_sync"
     private const val K_THRESHOLD = "risk_threshold"
@@ -58,6 +59,22 @@ object Prefs {
     val deviceId: String
         get() = sp.getString(K_DEVICE_ID, null) ?: java.util.UUID.randomUUID().toString().also {
             sp.edit().putString(K_DEVICE_ID, it).apply()
+        }
+
+    /**
+     * Per-install key for tamper-checking the local databases. Generated once
+     * from a secure RNG and kept in this app's private preferences.
+     */
+    val integrityKey: ByteArray
+        get() {
+            sp.getString(K_INTEGRITY_KEY, null)?.let {
+                return android.util.Base64.decode(it, android.util.Base64.NO_WRAP)
+            }
+            val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            sp.edit().putString(
+                K_INTEGRITY_KEY, android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP)
+            ).apply()
+            return key
         }
 
     var backendUrl: String

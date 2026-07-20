@@ -1,6 +1,7 @@
 package com.sentinel.antivirus.data
 
 import android.content.Context
+import com.sentinel.antivirus.core.Prefs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -38,6 +39,16 @@ object SignatureDb {
 
     /** "synced" once a backend bundle is active, else "bundled". */
     var source: String = "bundled"
+        private set
+
+    /**
+     * True when a stored database failed its integrity check and was rejected.
+     *
+     * A self-protection signal: something modified the signature file after we
+     * wrote it. The app fell back to the bundled database rather than trusting
+     * the altered one, and this lets the UI say so.
+     */
+    var tampered: Boolean = false
         private set
 
     /**
@@ -84,16 +95,34 @@ object SignatureDb {
 
         val synced = File(ctx.filesDir, SYNCED_FILE)
         if (synced.exists()) {
-            parse(runCatching { synced.readText() }.getOrNull())?.let { (v, list) ->
-                if (v >= version) {
-                    version = v
-                    entries = list
-                    source = "synced"
+            val text = runCatching { synced.readText() }.getOrNull()
+            // Self-protection: a synced bundle is adopted only if its keyed hash
+            // still matches. A file edited on disk since we wrote it -- malware
+            // deleting the one hash that names it -- fails the check and is
+            // ignored, leaving the bundled database in place rather than a
+            // blinded one. The failure is recorded so the app can surface it.
+            if (text != null && integrityValid(ctx, text)) {
+                parse(text)?.let { (v, list) ->
+                    if (v >= version) {
+                        version = v
+                        entries = list
+                        source = "synced"
+                    }
                 }
+            } else if (text != null) {
+                tampered = true
             }
         }
         reindex()
         loaded = true
+    }
+
+    /** True when the synced database still matches the tag written beside it. */
+    private fun integrityValid(ctx: Context, content: String): Boolean {
+        val mac = runCatching { File(ctx.filesDir, "$SYNCED_FILE.mac").readText() }.getOrNull()
+            ?: return false // no tag: not something we wrote, do not trust it
+        return runCatching { IntegrityGuard.verify(content, mac.trim(), Prefs.integrityKey) }
+            .getOrDefault(false)
     }
 
     /**
@@ -133,9 +162,18 @@ object SignatureDb {
         entries = merged
         version = update.version
         source = "synced"
+        tampered = false
         reindex()
         loaded = true
-        runCatching { File(ctx.filesDir, SYNCED_FILE).writeText(serialize(version, merged)) }
+        // Write the bundle and, beside it, a keyed hash of exactly those bytes.
+        // The next load verifies the two still agree, so a later edit to the
+        // file is caught.
+        runCatching {
+            val serialized = serialize(version, merged)
+            File(ctx.filesDir, SYNCED_FILE).writeText(serialized)
+            File(ctx.filesDir, "$SYNCED_FILE.mac")
+                .writeText(IntegrityGuard.tag(serialized, Prefs.integrityKey))
+        }
         return merged.size
     }
 
