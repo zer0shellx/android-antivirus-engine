@@ -44,7 +44,10 @@ data class ScanEvidence(
     val native: NativeEvidence = NativeEvidence.NONE,
 
     /** Packing, obfuscation, hidden payloads and archive abuse. */
-    val evasion: EvasionEvidence = EvasionEvidence.NONE
+    val evasion: EvasionEvidence = EvasionEvidence.NONE,
+
+    /** Sensitive data reaching an exfiltration point, from data-flow analysis. */
+    val taint: TaintEvidence = TaintEvidence.NONE
 )
 
 /**
@@ -139,7 +142,13 @@ data class Rule(
     /** References at least this many emulator-detection markers. */
     val emulatorChecksMin: Int? = null,
     /** Looks for at least this many security products by package name. */
-    val antivirusChecksMin: Int? = null
+    val antivirusChecksMin: Int? = null,
+
+    // ---- data-flow (taint) conditions ----
+    /** A tracked flow exists whose source kind is one of these. */
+    val taintSourceAny: List<String> = emptyList(),
+    /** ...and whose sink is this. Combined with [taintSourceAny] to name a flow. */
+    val taintSink: String? = null
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -156,7 +165,7 @@ data class Rule(
         get() = stringsAll.isNotEmpty() || stringsAny.isNotEmpty() ||
             apiCallsAll.isNotEmpty() || apiCallsAny.isNotEmpty() ||
             obfuscationScoreAbove != null || emulatorChecksMin != null ||
-            antivirusChecksMin != null
+            antivirusChecksMin != null || taintSink != null
 }
 
 /** A rule that fired, and why. The reasons are shown to the user verbatim. */
@@ -331,6 +340,18 @@ object RuleEngine {
             matched += ev.antivirusChecks.take(3)
         }
 
+        // ---- data flow ----
+        // A flow is the strongest evidence the engine produces, but only a walked
+        // DEX can produce one; an incomplete taint result is silence, not a
+        // clean bill, so a taint rule cannot fire on it.
+        rule.taintSink?.let { sink ->
+            if (!e.taint.complete) return null
+            val flow = e.taint.flows.firstOrNull {
+                it.sink == sink && (rule.taintSourceAny.isEmpty() || it.source in rule.taintSourceAny)
+            } ?: return null
+            matched += "flow: ${flow.source} -> ${flow.sink}"
+        }
+
         if (rule.receiverActionsAny.isNotEmpty()) {
             if (!comp.complete) return null
             val allActions = comp.components.flatMap { it.actions }
@@ -383,5 +404,6 @@ object RuleEngine {
             r.obfuscationScoreAbove == null && !r.packerDetected &&
             !r.hiddenPayload && r.hiddenPayloadFormat == null &&
             !r.zipBomb && !r.archiveMalformed &&
-            r.emulatorChecksMin == null && r.antivirusChecksMin == null
+            r.emulatorChecksMin == null && r.antivirusChecksMin == null &&
+            r.taintSink == null
 }

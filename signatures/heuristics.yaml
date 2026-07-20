@@ -51,6 +51,15 @@
 #   archive_malformed duplicate names or traversal paths -- defects no tool emits
 #   emulator_checks_min   references at least N emulator-detection markers
 #   antivirus_checks_min  looks for at least N security products by package name
+#   taint_source_any  a tracked data flow starts at one of these source kinds
+#   taint_sink        ...and ends at this sink (network, sms)
+#
+# taint_* is the strongest evidence here. It is not "the app can read the device
+# id and can reach the network" -- it is the device id flowing *into* a network
+# call, recovered by decoding the bytecode and following the value. Source kinds:
+# location, device-id, contacts, accounts, clipboard, installed-apps. Sinks:
+# network, sms. The analysis is intraprocedural, so a found flow is strong and a
+# clean result is not proof -- see TaintAnalyzer.
 #
 # api_calls_* are stronger evidence than strings_*: a string only proves the
 # characters appear somewhere in the file, while an API call is resolved from
@@ -62,7 +71,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 6
+version: 7
 
 rules:
   - id: SMS_INTERCEPTION
@@ -852,3 +861,61 @@ rules:
       replaced after the app was built, which is what injecting code into an
       otherwise legitimate app looks like on disk.
     split_signer_mismatch: true
+
+  # ---------------------------------------------------------------------------
+  # Data-flow rules. These fire only when the bytecode actually carries a
+  # sensitive value into an exfiltration point -- conduct, not capability.
+  # ---------------------------------------------------------------------------
+
+  - id: TAINT_DEVICE_ID_TO_NETWORK
+    name: "Device identifier sent to the network"
+    category: spyware
+    severity: high
+    score: 45
+    description: >
+      A hardware identifier -- IMEI, serial, subscriber id or Android id -- is
+      read and then flows into a network call in the same method. The identifier
+      is what makes tracking survive a reinstall, and nothing about an ordinary
+      feature needs to put it on the wire. This is a data-flow result, not a
+      guess from the strings: the value was followed from the getter to the send.
+    taint_source_any: ["device-id"]
+    taint_sink: "network"
+
+  - id: TAINT_LOCATION_TO_NETWORK
+    name: "Location sent to the network"
+    category: spyware
+    severity: high
+    score: 40
+    description: >
+      A location fix flows into a network call. Plenty of apps use location
+      legitimately, so this is scored as a strong caveat rather than a
+      conviction, but the flow itself -- coordinates reaching an outbound
+      request -- is exactly the shape of silent tracking, and it was traced
+      through the bytecode, not inferred from a permission.
+    taint_source_any: ["location"]
+    taint_sink: "network"
+
+  - id: TAINT_PII_TO_NETWORK
+    name: "Contacts or accounts sent to the network"
+    category: spyware
+    severity: high
+    score: 45
+    description: >
+      The contact list or the device's accounts are read and then flow into a
+      network call. This is the core of an address-book stealer, and unlike a
+      permission or an API reference it is the actual movement of the data:
+      followed from the query to the request.
+    taint_source_any: ["contacts", "accounts"]
+    taint_sink: "network"
+
+  - id: TAINT_ANY_TO_SMS
+    name: "Sensitive data sent out over SMS"
+    category: trojan
+    severity: high
+    score: 45
+    description: >
+      Sensitive data flows into an outbound SMS. SMS exfiltration is how malware
+      leaks data from a device with no usable network, and how premium-rate
+      fraud carries its payload; a tracked value reaching sendTextMessage has no
+      ordinary explanation.
+    taint_sink: "sms"

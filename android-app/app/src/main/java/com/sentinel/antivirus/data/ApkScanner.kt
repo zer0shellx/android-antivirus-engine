@@ -138,6 +138,7 @@ object ApkScanner {
                 components = deep.components,
                 native = deep.native,
                 evasion = deep.evasion,
+                taint = deep.taint,
                 // A resource-only split has no code by design. Treating that as
                 // an incomplete analysis would report an ordinary file as one we
                 // failed to read.

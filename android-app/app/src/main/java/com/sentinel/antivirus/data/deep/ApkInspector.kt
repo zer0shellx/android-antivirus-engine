@@ -39,6 +39,9 @@ data class DeepEvidence(
     /** Packing, obfuscation, hidden payloads and archive abuse. */
     val evasion: EvasionEvidence = EvasionEvidence.NONE,
 
+    /** Sensitive data flowing to an exfiltration point, from bytecode analysis. */
+    val taint: TaintEvidence = TaintEvidence.NONE,
+
     /** Whole APK, split, App Bundle, or not an Android package at all. */
     val format: ApkFormat = ApkFormat.APK,
 
@@ -95,6 +98,9 @@ object ApkInspector {
     private const val ENTROPY_SAMPLE = 1024 * 1024
     private const val MAX_NATIVE_LIBS = 6
     private const val MAX_NATIVE_BYTES = 32L * 1024 * 1024
+
+    /** DEX files given the full bytecode walk for taint tracking. */
+    private const val MAX_TAINT_DEX = 8
 
     /** Enough to identify dex, ELF and zip headers. Nothing more is needed. */
     private const val MAGIC_BYTES = 8
@@ -170,7 +176,10 @@ object ApkInspector {
             // split across APKs, and deduplication has to see the whole set.
             ioc = IocExtractor.extract(strings),
             native = a.native + b.native,
-            evasion = a.evasion + b.evasion
+            evasion = a.evasion + b.evasion,
+            // A flow found in any APK of the set belongs to the set: a split can
+            // hold the source and the base the sink, or the reverse.
+            taint = a.taint + b.taint
         )
     }
 
@@ -190,6 +199,8 @@ object ApkInspector {
         var native = NativeEvidence.NONE
         var nativeParsed = 0
         var splitName: String? = null
+        var taint = TaintEvidence.NONE
+        var taintDexParsed = 0
         val archive = mutableListOf<ArchiveEntryFacts>()
 
         val entries = zip.entries()
@@ -228,6 +239,15 @@ object ApkInspector {
                     // here avoids reading and inflating the entry a second time.
                     val structure = DexAnalyzer.analyze(bytes)
                     if (structure.complete) apiCalls.addAll(structure.apiCalls)
+                    // Data-flow analysis is the heaviest read -- it decodes every
+                    // method's bytecode -- so it is capped separately from the
+                    // reference-table read above. Multidex past this bound is
+                    // rare, and a payload hidden that deep also trips the
+                    // hidden-dex and packer checks.
+                    if (taintDexParsed < MAX_TAINT_DEX) {
+                        val t = TaintAnalyzer.analyze(bytes)
+                        if (t.complete) { taint += t; taintDexParsed++ }
+                    }
                 }
 
                 name.startsWith("lib/") && name.endsWith(".so") -> {
@@ -291,6 +311,7 @@ object ApkInspector {
             components = components,
             native = native,
             evasion = EvasionAnalyzer.analyze(archive, strings),
+            taint = taint,
             format = if (format == ApkFormat.APK && splitName != null) ApkFormat.SPLIT else format,
             splitName = splitName
         )

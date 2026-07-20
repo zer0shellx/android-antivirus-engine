@@ -87,7 +87,18 @@ CONDITIONS = {
     "archive_malformed",
     "emulator_checks_min",
     "antivirus_checks_min",
+    # Data-flow: a sensitive source reaching an exfiltration sink.
+    "taint_source_any",
+    "taint_sink",
 }
+
+# The source and sink kinds TaintAnalyzer actually produces. A rule naming
+# anything outside these could never fire, so it is rejected at generation time
+# rather than shipped dead.
+TAINT_SOURCES = {
+    "location", "device-id", "contacts", "accounts", "clipboard", "installed-apps",
+}
+TAINT_SINKS = {"network", "sms"}
 
 REQUIRED = {"id", "name", "category", "severity", "score", "description"}
 SEVERITIES = {"info", "low", "medium", "high", "critical"}
@@ -160,10 +171,22 @@ def validate(rule: dict, seen_ids: set[str]) -> str | None:
         "receiver_actions_any",
         "native_imports_any",
         "native_imports_all",
+        "taint_source_any",
     ):
         value = rule.get(key)
         if value is not None and (not isinstance(value, list) or not value):
             return f"{key} must be a non-empty list"
+
+    sink = rule.get("taint_sink")
+    if sink is not None and sink not in TAINT_SINKS:
+        return f"taint_sink must be one of {sorted(TAINT_SINKS)}"
+    for src in rule.get("taint_source_any") or []:
+        if src not in TAINT_SOURCES:
+            return f"taint_source_any has unknown source '{src}'; known: {sorted(TAINT_SOURCES)}"
+    # A source list without a sink can never match, since a flow is defined by
+    # where it ends. Catch the incomplete rule at build time.
+    if rule.get("taint_source_any") and not sink:
+        return "taint_source_any needs taint_sink -- a flow has to have an end"
 
     entropy = rule.get("entropy_above")
     if entropy is not None and not (0 < float(entropy) <= 8):

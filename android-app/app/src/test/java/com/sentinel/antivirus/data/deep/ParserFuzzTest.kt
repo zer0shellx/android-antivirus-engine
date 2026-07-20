@@ -219,6 +219,25 @@ class ParserFuzzTest {
     }
 
     @Test
+    fun `bytecode walking survives corrupt input`() {
+        // DexCode decodes every method's instruction stream, following offsets
+        // and lengths an attacker controls. A width read wrong, a code_off past
+        // the buffer, an insns_size of 0x7fffffff -- each must end the walk, not
+        // the scan.
+        val seed = validDex()
+        for (i in 0 until ITERATIONS) {
+            val rng = Random(i.toLong())
+            val input = mutate(seed, rng)
+            guarded("DexCode.methods", i.toLong(), input) {
+                DexCode.methods(input)
+            }
+            guarded("TaintAnalyzer.analyze", i.toLong(), input) {
+                TaintAnalyzer.analyze(input)
+            }
+        }
+    }
+
+    @Test
     fun `binary xml parsing survives corrupt input`() {
         val seed = validAxml()
         for (i in 0 until ITERATIONS) {
@@ -288,6 +307,8 @@ class ParserFuzzTest {
         for ((i, input) in inputs.withIndex()) {
             guarded("DexStrings.extract", i.toLong(), input) { DexStrings.extract(input) }
             guarded("DexAnalyzer.analyze", i.toLong(), input) { DexAnalyzer.analyze(input) }
+            guarded("DexCode.methods", i.toLong(), input) { DexCode.methods(input) }
+            guarded("TaintAnalyzer.analyze", i.toLong(), input) { TaintAnalyzer.analyze(input) }
             guarded("AxmlParser.parse", i.toLong(), input) { AxmlParser.parse(input) }
             guarded("ComponentAnalyzer.analyze", i.toLong(), input) { ComponentAnalyzer.analyze(input) }
             guarded("ElfAnalyzer.analyze", i.toLong(), input) { ElfAnalyzer.analyze(input) }
@@ -302,6 +323,7 @@ class ParserFuzzTest {
 
         guarded("DexStrings.extract", -1, zeros) { DexStrings.extract(zeros) }
         guarded("DexAnalyzer.analyze", -1, zeros) { DexAnalyzer.analyze(zeros) }
+        guarded("DexCode.methods", -1, zeros) { DexCode.methods(zeros) }
         guarded("AxmlParser.parse", -1, zeros) { AxmlParser.parse(zeros) }
         guarded("ElfAnalyzer.analyze", -1, zeros) { ElfAnalyzer.analyze(zeros) }
     }
@@ -314,6 +336,7 @@ class ParserFuzzTest {
 
         guarded("DexStrings.extract", -2, ones) { DexStrings.extract(ones) }
         guarded("DexAnalyzer.analyze", -2, ones) { DexAnalyzer.analyze(ones) }
+        guarded("DexCode.methods", -2, ones) { DexCode.methods(ones) }
         guarded("AxmlParser.parse", -2, ones) { AxmlParser.parse(ones) }
         guarded("ElfAnalyzer.analyze", -2, ones) { ElfAnalyzer.analyze(ones) }
     }

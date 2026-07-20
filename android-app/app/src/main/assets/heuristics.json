@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
@@ -670,6 +670,52 @@
       "score": 55,
       "description": "One APK in this install is signed by a different key than the base. Android requires every split in a set to share one signing key, so this cannot happen by accident or by a developer's mistake -- a split was added or replaced after the app was built, which is what injecting code into an otherwise legitimate app looks like on disk.\n",
       "split_signer_mismatch": true
+    },
+    {
+      "id": "TAINT_DEVICE_ID_TO_NETWORK",
+      "name": "Device identifier sent to the network",
+      "category": "spyware",
+      "severity": "high",
+      "score": 45,
+      "description": "A hardware identifier -- IMEI, serial, subscriber id or Android id -- is read and then flows into a network call in the same method. The identifier is what makes tracking survive a reinstall, and nothing about an ordinary feature needs to put it on the wire. This is a data-flow result, not a guess from the strings: the value was followed from the getter to the send.\n",
+      "taint_source_any": [
+        "device-id"
+      ],
+      "taint_sink": "network"
+    },
+    {
+      "id": "TAINT_LOCATION_TO_NETWORK",
+      "name": "Location sent to the network",
+      "category": "spyware",
+      "severity": "high",
+      "score": 40,
+      "description": "A location fix flows into a network call. Plenty of apps use location legitimately, so this is scored as a strong caveat rather than a conviction, but the flow itself -- coordinates reaching an outbound request -- is exactly the shape of silent tracking, and it was traced through the bytecode, not inferred from a permission.\n",
+      "taint_source_any": [
+        "location"
+      ],
+      "taint_sink": "network"
+    },
+    {
+      "id": "TAINT_PII_TO_NETWORK",
+      "name": "Contacts or accounts sent to the network",
+      "category": "spyware",
+      "severity": "high",
+      "score": 45,
+      "description": "The contact list or the device's accounts are read and then flow into a network call. This is the core of an address-book stealer, and unlike a permission or an API reference it is the actual movement of the data: followed from the query to the request.\n",
+      "taint_source_any": [
+        "contacts",
+        "accounts"
+      ],
+      "taint_sink": "network"
+    },
+    {
+      "id": "TAINT_ANY_TO_SMS",
+      "name": "Sensitive data sent out over SMS",
+      "category": "trojan",
+      "severity": "high",
+      "score": 45,
+      "description": "Sensitive data flows into an outbound SMS. SMS exfiltration is how malware leaks data from a device with no usable network, and how premium-rate fraud carries its payload; a tracked value reaching sendTextMessage has no ordinary explanation.\n",
+      "taint_sink": "sms"
     }
   ]
 }

@@ -213,7 +213,9 @@ object RuleDb {
             emulatorChecksMin =
                 if (o.has("emulator_checks_min")) o.getInt("emulator_checks_min") else null,
             antivirusChecksMin =
-                if (o.has("antivirus_checks_min")) o.getInt("antivirus_checks_min") else null
+                if (o.has("antivirus_checks_min")) o.getInt("antivirus_checks_min") else null,
+            taintSourceAny = strings(o.optJSONArray("taint_source_any")),
+            taintSink = o.optString("taint_sink").ifEmpty { null }
         )
     } catch (_: Exception) {
         null
