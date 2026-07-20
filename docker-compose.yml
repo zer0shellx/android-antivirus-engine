@@ -1,0 +1,45 @@
+# The cloud backend and its database, together, in one command.
+#
+#   docker compose up --build
+#
+# Brings up PostgreSQL and the FastAPI backend wired to it. This is the D8
+# "operational deployment" in its simplest honest form: no host Python, no
+# manual database setup -- the whole server stands up from this file.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: avengine
+      POSTGRES_PASSWORD: avengine
+      POSTGRES_DB: avengine
+    volumes:
+      # The database outlives the container: replacing the backend image must
+      # not drop the fleet's detection history.
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U avengine"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        # Wait for Postgres to accept connections, or the backend's initialize()
+        # races the database and fails on startup.
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://avengine:avengine@db:5432/avengine
+      # Serve on all interfaces inside the container; the port maps out below.
+      AVENGINE_CORS_ORIGINS: http://localhost:5173
+      # Set these to enable the extras; unset, the backend runs without them.
+      # AVENGINE_VT_API_KEY: your-virustotal-key
+      # AVENGINE_FEED_API_KEY: your-malwarebazaar-key
+      # AVENGINE_ADMIN_KEY: a-long-random-secret
+    ports:
+      - "8000:8000"
+
+volumes:
+  db-data:

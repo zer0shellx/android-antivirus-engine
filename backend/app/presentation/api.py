@@ -21,6 +21,7 @@ from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_
 from app.infrastructure.reputation import ReputationService
 from app.infrastructure.signing import BundleSigner
 from app.infrastructure.sqlite_repositories import SQLiteStore
+from app.infrastructure.store_factory import create_store
 from app.presentation.schemas import DetectionIn, TelemetryAck
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -75,7 +76,9 @@ def create_app(
     reputation_service: ReputationService | None = None,
     feed_ingestor: FeedIngestor | None = None,
 ) -> FastAPI:
-    store = SQLiteStore(db_path=DB_PATH, signatures_json=SIGNATURES_JSON)
+    # SQLite by default; Postgres when DATABASE_URL is set. The API is written
+    # against the repository protocol, so it is identical either way.
+    store = create_store(signatures_json=SIGNATURES_JSON, db_path=DB_PATH)
     signature_service = SignatureService(store)
     telemetry_service = TelemetryService(store)
     signer = _load_signer()

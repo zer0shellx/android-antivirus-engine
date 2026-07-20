@@ -1,0 +1,12 @@
+# Keep the build context small and the image clean.
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+# The local dev database is runtime state, never baked into the image.
+*.db
+avengine.db
+# The signing key is a secret, injected at run time, not copied into a layer.
+signing_key.pem
+.pytest_cache/
+.mypy_cache/
