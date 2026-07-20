@@ -96,6 +96,33 @@ adb shell su -c "cat /proc/<pid>/net/tcp"                # the socket table
 The address column is the classic trap: `0100007F` is `127.0.0.1`, stored
 little-endian. The parser is pinned to that in tests.
 
+## Spawned-process monitoring
+
+The third runtime monitor watches an app's **child processes**. A sandboxed app
+does its work in-process through the framework; when it instead executes a
+separate program — `su` for root, a shell to run a command string, `pm` to
+install another package, `mount` to remount the system — that is abuse the
+sandbox is meant to stop, and it shows up only at runtime, as a child process.
+
+`RuntimeProcessMonitor` reads every process's pid, parent pid and command line
+from `/proc`, walks the tree down from the target app, and flags any descendant
+running one of those external binaries. The walk is transitive, because `su`
+usually spawns a shell which spawns the real command.
+
+Verify on the emulator:
+
+```sh
+# Watch an app's descendants and what they run:
+adb shell su -c "for p in /proc/[0-9]*; do \
+  echo \"\${p##*/}|\$(sed -n 's/^PPid:[[:space:]]*//p' \$p/status)|\$(cat \$p/cmdline | tr '\\0' ' ')\"; \
+  done" | grep -A2 <app-pid>
+```
+
+An easy end-to-end test: a small app that calls `Runtime.exec("su")` (or `sh`)
+shows up as a child process named `su`/`sh` under the app's pid, and
+`RuntimeProcessMonitor.monitorPackage(pkg)` reports `requestedRoot` /
+`spawnedShell`.
+
 ### If `su` is unavailable
 
 Some images have root adbd but no `su` binary for apps to call. Options, in order
