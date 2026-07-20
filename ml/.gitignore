@@ -1,0 +1,5 @@
+# Malware samples and datasets are never committed — they are large, dangerous,
+# and license-restricted. Only the tooling that produces/consumes them lives in
+# git; the samples stay local.
+samples/
+*.apk
