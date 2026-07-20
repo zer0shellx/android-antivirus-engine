@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.application.services import SignatureService, TelemetryService
 from app.domain.models import Detection
+from app.infrastructure.exports import detections_to_csv, detections_to_stix
 from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_fetcher
 from app.infrastructure.reputation import ReputationService
 from app.infrastructure.signing import BundleSigner
@@ -189,6 +190,38 @@ def create_app(
                 detail="sha256 must be 64 hex characters",
             )
         return reputation.lookup(h).as_dict()
+
+    def _require_admin(x_admin_key: str | None) -> None:
+        if not ADMIN_KEY or not x_admin_key or not hmac.compare_digest(x_admin_key, ADMIN_KEY):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="admin key required")
+
+    @api.get("/export/detections.csv")
+    def export_csv(x_admin_key: str | None = Header(default=None)) -> Response:
+        """The fleet's detections as CSV, for a spreadsheet or a blocklist.
+
+        Admin-gated: this is the fleet's threat data, and an open export would
+        hand an attacker a map of what every device has caught.
+        """
+        _require_admin(x_admin_key)
+        records = telemetry_service.recent_detections(limit=500)
+        body = detections_to_csv(records)
+        return Response(
+            content=body,
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=avengine-detections.csv"},
+        )
+
+    @api.get("/export/stix.json")
+    def export_stix(x_admin_key: str | None = Header(default=None)) -> dict:
+        """The detected indicators as a STIX 2.1 bundle, for a threat-intel platform.
+
+        One indicator per distinct hash, each tagged with the MITRE ATT&CK
+        techniques its category maps to, so the export drops into the shared
+        vocabulary other tools already use.
+        """
+        _require_admin(x_admin_key)
+        records = telemetry_service.recent_detections(limit=500)
+        return detections_to_stix(records)
 
     @api.post("/reputation/indicators")
     def check_indicators(body: dict) -> dict:
