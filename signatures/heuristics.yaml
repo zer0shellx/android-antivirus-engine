@@ -54,6 +54,7 @@
 #   taint_source_any  a tracked data flow starts at one of these source kinds
 #   taint_sink        ...and ends at this sink (network, sms)
 #   reputation_malicious_min  at least N third-party engines flagged the hash
+#   reputation_bad_indicator  a domain/IP in the app is cloud-flagged malicious
 #
 # taint_* is the strongest evidence here. It is not "the app can read the device
 # id and can reach the network" -- it is the device id flowing *into* a network
@@ -72,7 +73,7 @@
 #
 # Bump `version` after any edit, then run: python signatures/generate.py
 
-version: 8
+version: 9
 
 rules:
   - id: SMS_INTERCEPTION
@@ -940,3 +941,16 @@ rules:
       else the scan found. A strong consensus is handled as a confirmed threat
       elsewhere, not scored here.
     reputation_malicious_min: 2
+
+  - id: REPUTATION_MALICIOUS_ENDPOINT
+    name: "Contacts a known-malicious server"
+    category: trojan
+    severity: high
+    score: 50
+    description: >
+      A domain or IP baked into this app is one that a consensus of third-party
+      engines already knows to be malicious -- a command-and-control host or a
+      phishing endpoint other samples are known to use. The app's own file may be
+      unknown, but the company it keeps is not: hard-coding a flagged endpoint is
+      a strong signal, weighed here with the rest of the scan.
+    reputation_bad_indicator: true

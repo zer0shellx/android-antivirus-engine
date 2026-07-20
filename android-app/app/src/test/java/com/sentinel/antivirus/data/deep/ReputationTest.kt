@@ -144,6 +144,41 @@ class ReputationTest {
         assertTrue(RuleEngine.evaluate(evidence, listOf(rule)).isEmpty())
     }
 
+    // ---- flagged domains/IPs the app carries --------------------------------
+
+    @Test
+    fun `a known-malicious endpoint in the app fires its rule`() {
+        val evidence = ScanEvidence(
+            reputation = ReputationEvidence(
+                checked = true, flaggedIndicators = listOf("c2.evil.tk")
+            ),
+            deepComplete = true
+        )
+        val rule = Rule(
+            id = "E", name = "n", category = "trojan", severity = "high",
+            score = 50, description = "d", reputationBadIndicator = true
+        )
+
+        val hits = RuleEngine.evaluate(evidence, listOf(rule))
+
+        assertEquals(1, hits.size)
+        assertTrue(hits[0].matchedStrings.any { it.contains("c2.evil.tk") })
+    }
+
+    @Test
+    fun `the endpoint rule does not fire when nothing was flagged`() {
+        val evidence = ScanEvidence(
+            reputation = ReputationEvidence(checked = true, flaggedIndicators = emptyList()),
+            deepComplete = true
+        )
+        val rule = Rule(
+            id = "E", name = "n", category = "trojan", severity = "high",
+            score = 50, description = "d", reputationBadIndicator = true
+        )
+
+        assertTrue(RuleEngine.evaluate(evidence, listOf(rule)).isEmpty())
+    }
+
     @Test
     fun `a reputation rule cannot fire on an unchecked result`() {
         // The reputation lookup did not run. "Not asked" must never satisfy a

@@ -155,7 +155,9 @@ data class Rule(
 
     // ---- reputation conditions ----
     /** At least this many third-party engines flagged the hash as malicious. */
-    val reputationMaliciousMin: Int? = null
+    val reputationMaliciousMin: Int? = null,
+    /** The app carries a domain or IP the cloud flagged as malicious. */
+    val reputationBadIndicator: Boolean = false
 ) {
     /**
      * True when this rule needs the APK opened and its code read.
@@ -368,6 +370,10 @@ object RuleEngine {
             if (!e.reputation.checked || e.reputation.malicious < it) return null
             matched += "${e.reputation.malicious} engines flagged this hash"
         }
+        if (rule.reputationBadIndicator) {
+            val indicator = e.reputation.flaggedIndicators.firstOrNull() ?: return null
+            matched += "known-malicious endpoint: $indicator"
+        }
 
         if (rule.receiverActionsAny.isNotEmpty()) {
             if (!comp.complete) return null
@@ -422,5 +428,6 @@ object RuleEngine {
             !r.hiddenPayload && r.hiddenPayloadFormat == null &&
             !r.zipBomb && !r.archiveMalformed &&
             r.emulatorChecksMin == null && r.antivirusChecksMin == null &&
-            r.taintSink == null && r.reputationMaliciousMin == null
+            r.taintSink == null && r.reputationMaliciousMin == null &&
+            !r.reputationBadIndicator
 }

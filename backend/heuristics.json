@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "rules": [
     {
       "id": "SMS_INTERCEPTION",
@@ -725,6 +725,15 @@
       "score": 45,
       "description": "Two to four independent engines flagged this file's hash, short of the consensus that convicts on its own. A single detection is usually a repacked-but-benign app or one engine's heuristic misfire, so it is ignored; a few agreeing is a real signal, weighed here with everything else the scan found. A strong consensus is handled as a confirmed threat elsewhere, not scored here.\n",
       "reputation_malicious_min": 2
+    },
+    {
+      "id": "REPUTATION_MALICIOUS_ENDPOINT",
+      "name": "Contacts a known-malicious server",
+      "category": "trojan",
+      "severity": "high",
+      "score": 50,
+      "description": "A domain or IP baked into this app is one that a consensus of third-party engines already knows to be malicious -- a command-and-control host or a phishing endpoint other samples are known to use. The app's own file may be unknown, but the company it keeps is not: hard-coding a flagged endpoint is a strong signal, weighed here with the rest of the scan.\n",
+      "reputation_bad_indicator": true
     }
   ]
 }

@@ -23,7 +23,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks and optimises the release build: unused classes and
+            // methods are dropped, names shortened. The debug APK carries the
+            // whole of Material + AppCompat unshrunk; a release build keeps only
+            // what is reachable, roughly halving the download. Resource shrinking
+            // then drops assets no reachable code references.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

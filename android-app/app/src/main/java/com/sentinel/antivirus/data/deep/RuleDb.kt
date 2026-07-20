@@ -217,7 +217,8 @@ object RuleDb {
             taintSourceAny = strings(o.optJSONArray("taint_source_any")),
             taintSink = o.optString("taint_sink").ifEmpty { null },
             reputationMaliciousMin =
-                if (o.has("reputation_malicious_min")) o.getInt("reputation_malicious_min") else null
+                if (o.has("reputation_malicious_min")) o.getInt("reputation_malicious_min") else null,
+            reputationBadIndicator = o.optBoolean("reputation_bad_indicator", false)
         )
     } catch (_: Exception) {
         null

@@ -92,6 +92,7 @@ CONDITIONS = {
     "taint_sink",
     # Third-party hash reputation from the cloud backend.
     "reputation_malicious_min",
+    "reputation_bad_indicator",
 }
 
 # The source and sink kinds TaintAnalyzer actually produces. A rule naming

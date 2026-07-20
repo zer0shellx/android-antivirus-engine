@@ -22,7 +22,16 @@ data class ReputationEvidence(
     /** Engines that called it clean. */
     val harmless: Int = 0,
     /** Engines that had no detection. */
-    val undetected: Int = 0
+    val undetected: Int = 0,
+    /**
+     * Domains and IPs the app contains that the cloud flagged as malicious.
+     *
+     * These come from a separate batch check of the statically-extracted
+     * indicators, not from the file lookup, so an app whose own hash is unknown
+     * can still be caught by the company it keeps — a C2 or phishing host baked
+     * into its code that other samples are already known to talk to.
+     */
+    val flaggedIndicators: List<String> = emptyList()
 ) {
     /**
      * A consensus strong enough to convict on its own.
@@ -36,6 +45,9 @@ data class ReputationEvidence(
 
     /** At least one engine flagged it: worth weighing, not yet convicting. */
     val flagged: Boolean get() = checked && malicious >= 1
+
+    /** The app carries a domain or IP the cloud knows to be malicious. */
+    val hasFlaggedIndicator: Boolean get() = flaggedIndicators.isNotEmpty()
 
     companion object {
         val NONE = ReputationEvidence()

@@ -68,6 +68,9 @@ object ScanOrchestrator {
      */
     private const val DEEP_SCAN_TRIGGER = 15
 
+    /** Cap the indicators sent for a cloud check, to bound VirusTotal cost. */
+    private const val MAX_INDICATOR_CHECKS = 15
+
     fun scan(
         ctx: Context,
         app: AppInfo,
@@ -172,6 +175,20 @@ object ScanOrchestrator {
         )
         SignerRegistry.remember(ctx, app.pkg, deep.certificate.fingerprintSha256)
 
+        // With the code read, check the domains and IPs it carries against the
+        // cloud -- an app whose own hash is unknown can still be caught by a C2
+        // host baked into it. Same gate as the file lookup: targeted scans only,
+        // so a full-device sweep never floods the quota.
+        val reputationWithIndicators = if (checkReputation) {
+            val flagged = Backend.checkIndicators(
+                domains = deep.ioc.domains.take(MAX_INDICATOR_CHECKS),
+                ips = deep.ioc.ipAddresses.take(MAX_INDICATOR_CHECKS)
+            )
+            reputation.copy(flaggedIndicators = flagged)
+        } else {
+            reputation
+        }
+
         val full = manifestEvidence(app, deepComplete = deep.complete).copy(
             strings = deep.strings,
             apiCalls = deep.apiCalls,
@@ -183,14 +200,15 @@ object ScanOrchestrator {
             native = deep.native,
             evasion = deep.evasion,
             taint = deep.taint,
-            reputation = reputation,
+            reputation = reputationWithIndicators,
             nativeLibCount = deep.nativeLibs.size,
             maxEntropy = deep.maxEntropy,
             deepComplete = deep.complete
         )
         val hits = RuleEngine.evaluate(full, RuleDb.rules)
         val verdict = VerdictEngine.decide(
-            null, hits, scanCompleted = true, deepCompleted = deep.complete, reputation = reputation
+            null, hits, scanCompleted = true, deepCompleted = deep.complete,
+            reputation = reputationWithIndicators
         )
 
         // Only cache a complete analysis. Caching a failed deep scan would make

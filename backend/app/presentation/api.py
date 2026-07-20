@@ -57,6 +57,12 @@ FEED_INTERVAL_HOURS = float(os.getenv("AVENGINE_FEED_INTERVAL_HOURS", "6"))
 # gift to anyone who wanted to poison it.
 ADMIN_KEY = os.getenv("AVENGINE_ADMIN_KEY", "")
 
+# Bounds for the batch indicator check: how many domains/IPs one request may ask
+# about (to cap VirusTotal cost per scan), and how many engines must agree before
+# an indicator is called malicious. One engine is noise; a handful is signal.
+MAX_INDICATORS = 20
+INDICATOR_CONSENSUS = 3
+
 # Vite's dev server. Production must set AVENGINE_CORS_ORIGINS to the real
 # dashboard origin -- these defaults are useless to an attacker but also
 # useless in production, which is the safe way round.
@@ -180,6 +186,30 @@ def create_app(
                 detail="sha256 must be 64 hex characters",
             )
         return reputation.lookup(h).as_dict()
+
+    @api.post("/reputation/indicators")
+    def check_indicators(body: dict) -> dict:
+        """Check the domains and IPs an app contains against VirusTotal.
+
+        The device sends the indicators it extracted from an APK -- public app
+        content, never anything about the user -- in one request, and the backend
+        checks each and returns only the ones a consensus of engines flagged.
+        Batching here is deliberate: the backend caches per indicator and holds
+        the VirusTotal quota, so the same popular domains are free after the
+        first device asks, and a fleet does not each burn the rate limit.
+
+        Always 200, with `checked` false when no key is configured -- the device
+        falls back to its local IOC rules, exactly as when offline.
+        """
+        if not reputation.configured:
+            return {"checked": False, "malicious_domains": [], "malicious_ips": []}
+
+        domains = [str(d).strip().lower() for d in (body.get("domains") or [])][:MAX_INDICATORS]
+        ips = [str(i).strip() for i in (body.get("ips") or [])][:MAX_INDICATORS]
+
+        bad_domains = [d for d in domains if d and reputation.lookup_domain(d).malicious >= INDICATOR_CONSENSUS]
+        bad_ips = [i for i in ips if i and reputation.lookup_ip(i).malicious >= INDICATOR_CONSENSUS]
+        return {"checked": True, "malicious_domains": bad_domains, "malicious_ips": bad_ips}
 
     @api.get("/heuristics")
     def get_heuristics() -> Response:

@@ -27,12 +27,18 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from typing import Callable, Optional
 
-VT_URL = "https://www.virustotal.com/api/v3/files/{sha256}"
+# VirusTotal exposes files, domains and IPs under different paths, but all
+# three return the same last_analysis_stats shape, so one normaliser serves all.
+VT_PATHS = {
+    "file": "https://www.virustotal.com/api/v3/files/{value}",
+    "domain": "https://www.virustotal.com/api/v3/domains/{value}",
+    "ip": "https://www.virustotal.com/api/v3/ip_addresses/{value}",
+}
 
-# Return shape of the injected fetcher:
+# Return shape of the injected fetcher, called as fetch(kind, value):
 #   dict  -> VirusTotal's last_analysis_stats ({} means "seen, nothing flagged")
 #   None  -> the lookup could not be completed (network, quota, auth)
-Fetcher = Callable[[str], Optional[dict]]
+Fetcher = Callable[[str, str], Optional[dict]]
 
 
 @dataclass(frozen=True)
@@ -67,7 +73,7 @@ class ReputationService:
         self._fetch = fetch or self._http_fetch
         self._ttl = ttl_seconds
         self._clock = clock
-        # sha256 -> (expiry_epoch, Reputation)
+        # "kind:value" -> (expiry_epoch, Reputation)
         self._cache: dict[str, tuple[float, Reputation]] = {}
 
     @property
@@ -75,17 +81,30 @@ class ReputationService:
         return bool(self._key)
 
     def lookup(self, sha256: str) -> Reputation:
+        """Reputation for a file hash."""
+        return self._lookup("file", sha256)
+
+    def lookup_domain(self, domain: str) -> Reputation:
+        """Reputation for a domain -- a C2 or phishing host embedded in an app."""
+        return self._lookup("domain", domain)
+
+    def lookup_ip(self, ip: str) -> Reputation:
+        """Reputation for an IP address a sample connects to or hard-codes."""
+        return self._lookup("ip", ip)
+
+    def _lookup(self, kind: str, value: str) -> Reputation:
         if not self._key:
             # No key is a deployment choice, not a failure. The device falls back
             # to local heuristics exactly as if it were offline.
             return Reputation(checked=False, reason="not-configured")
 
         now = self._clock()
-        cached = self._cache.get(sha256)
+        key = f"{kind}:{value}"
+        cached = self._cache.get(key)
         if cached and cached[0] > now:
             return cached[1]
 
-        stats = self._fetch(sha256)
+        stats = self._fetch(kind, value)
         if stats is None:
             # Do not cache a failure: the next lookup should try again rather
             # than return "unknown" for a day.
@@ -98,19 +117,22 @@ class ReputationService:
             harmless=int(stats.get("harmless", 0) or 0),
             undetected=int(stats.get("undetected", 0) or 0),
         )
-        self._cache[sha256] = (now + self._ttl, rep)
+        self._cache[key] = (now + self._ttl, rep)
         return rep
 
-    def _http_fetch(self, sha256: str) -> Optional[dict]:
+    def _http_fetch(self, kind: str, value: str) -> Optional[dict]:
+        template = VT_PATHS.get(kind)
+        if template is None:
+            return None
         request = urllib.request.Request(
-            VT_URL.format(sha256=sha256), headers={"x-apikey": self._key}
+            template.format(value=value), headers={"x-apikey": self._key}
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
                 payload = json.loads(response.read())
         except urllib.error.HTTPError as exc:
-            # 404 is "VirusTotal has no record of this file" -- a genuine answer
-            # of "seen nothing", returned as empty stats rather than a failure.
+            # 404 is "VirusTotal has no record" -- a genuine answer of "seen
+            # nothing", returned as empty stats rather than a failure.
             if exc.code == 404:
                 return {}
             return None

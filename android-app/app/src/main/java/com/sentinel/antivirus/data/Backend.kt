@@ -265,6 +265,44 @@ object Backend {
         }
     }
 
+    /**
+     * Ask the backend which of an app's domains and IPs are known-malicious.
+     *
+     * The indicators were pulled from the APK's own code, so they are app
+     * content, not user data. Sent in one request: the backend holds the
+     * VirusTotal quota and caches per indicator, so the fleet does not each burn
+     * the rate limit re-checking the same popular hosts.
+     *
+     * Returns an empty list on any failure — this only ever adds detection, so a
+     * failed lookup leaves the local IOC rules to do their job unchanged.
+     */
+    fun checkIndicators(domains: List<String>, ips: List<String>): List<String> {
+        if (domains.isEmpty() && ips.isEmpty()) return emptyList()
+        val body = JSONObject()
+            .put("domains", JSONArray(domains))
+            .put("ips", JSONArray(ips))
+        return try {
+            val conn = open("POST", "${Prefs.backendUrl}/reputation/indicators")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.bufferedWriter().use { it.write(body.toString()) }
+            if (conn.responseCode !in 200..299) { conn.disconnect(); return emptyList() }
+            val text = conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+            conn.disconnect()
+            val o = JSONObject(text)
+            if (!o.optBoolean("checked", false)) emptyList()
+            else stringList(o.optJSONArray("malicious_domains")) +
+                stringList(o.optJSONArray("malicious_ips"))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun stringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
+    }
+
     private fun postTelemetry(payload: JSONObject): Boolean = try {
         val conn = open("POST", "${Prefs.backendUrl}/telemetry")
         conn.doOutput = true
