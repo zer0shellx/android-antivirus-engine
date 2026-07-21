@@ -4,8 +4,10 @@ import android.util.Base64
 import com.sentinel.antivirus.BuildConfig
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 
 /** Outcome of a VirusTotal URL lookup. */
 sealed class UrlVerdict {
@@ -13,7 +15,9 @@ sealed class UrlVerdict {
         val malicious: Int,
         val suspicious: Int,
         val harmless: Int,
-        val undetected: Int
+        val undetected: Int,
+        /** Community reputation score; positive = trusted, negative = flagged. */
+        val reputation: Int = 0
     ) : UrlVerdict() {
         val total: Int get() = malicious + suspicious + harmless + undetected
         val flagged: Int get() = malicious + suspicious
@@ -52,27 +56,38 @@ object VirusTotalUrl {
             when (existing.code) {
                 200 -> return parseReport(existing.body)
                 401 -> return UrlVerdict.Error("Invalid API key")
-                429 -> return UrlVerdict.Error("Rate limit reached")
+                429 -> return UrlVerdict.Error("Rate limit reached — try again shortly")
             }
 
             // 2) Unknown URL — submit it for analysis.
             val submit = request("POST", "urls", "url=" + URLEncoder.encode(url, "UTF-8"))
-            if (submit.code !in 200..299) return UrlVerdict.Error("Submit failed (HTTP ${submit.code})")
+            when (submit.code) {
+                401 -> return UrlVerdict.Error("Invalid API key")
+                429 -> return UrlVerdict.Error("Rate limit reached — try again shortly")
+                !in 200..299 -> return UrlVerdict.Error("Submit failed (HTTP ${submit.code})")
+            }
             val analysisId = JSONObject(submit.body).optJSONObject("data")?.optString("id").orEmpty()
             if (analysisId.isBlank()) return UrlVerdict.Error("No analysis id returned")
 
-            // 3) Poll until the analysis completes.
+            // 3) Poll until the analysis completes, then re-fetch the URL object so
+            //    the report carries the full stats plus community reputation.
             repeat(10) {
                 Thread.sleep(3000)
                 val a = request("GET", "analyses/$analysisId", null)
                 if (a.code == 200) {
                     val attr = JSONObject(a.body).optJSONObject("data")?.optJSONObject("attributes")
                     if (attr != null && attr.optString("status") == "completed") {
-                        return statsToVerdict(attr.optJSONObject("stats"))
+                        val fresh = request("GET", "urls/$id", null)
+                        return if (fresh.code == 200) parseReport(fresh.body)
+                        else statsToVerdict(attr.optJSONObject("stats"), 0)
                     }
                 }
             }
-            UrlVerdict.Error("Analysis timed out")
+            UrlVerdict.Error("Analysis timed out — try again shortly")
+        } catch (e: UnknownHostException) {
+            UrlVerdict.Error("No internet connection")
+        } catch (e: SocketTimeoutException) {
+            UrlVerdict.Error("Connection timed out")
         } catch (e: Exception) {
             UrlVerdict.Error(e.message ?: "Network error")
         }
@@ -80,7 +95,22 @@ object VirusTotalUrl {
 
     private data class Resp(val code: Int, val body: String)
 
+    // Emulator DNS is flaky on the first hit ("No address associated with
+    // hostname"), so retry a couple of times before surfacing the failure.
     private fun request(method: String, path: String, formBody: String?): Resp {
+        var last: UnknownHostException? = null
+        repeat(3) {
+            try {
+                return doRequest(method, path, formBody)
+            } catch (e: UnknownHostException) {
+                last = e
+                Thread.sleep(700)
+            }
+        }
+        throw last ?: UnknownHostException("host")
+    }
+
+    private fun doRequest(method: String, path: String, formBody: String?): Resp {
         val conn = (URL(BASE + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             setRequestProperty("x-apikey", apiKey)
@@ -103,16 +133,17 @@ object VirusTotalUrl {
     private fun parseReport(body: String): UrlVerdict {
         val attr = JSONObject(body).optJSONObject("data")?.optJSONObject("attributes")
             ?: return UrlVerdict.Error("Malformed response")
-        return statsToVerdict(attr.optJSONObject("last_analysis_stats"))
+        return statsToVerdict(attr.optJSONObject("last_analysis_stats"), attr.optInt("reputation"))
     }
 
-    private fun statsToVerdict(stats: JSONObject?): UrlVerdict {
+    private fun statsToVerdict(stats: JSONObject?, reputation: Int): UrlVerdict {
         if (stats == null) return UrlVerdict.Error("No analysis stats")
         return UrlVerdict.Report(
             malicious = stats.optInt("malicious"),
             suspicious = stats.optInt("suspicious"),
             harmless = stats.optInt("harmless"),
-            undetected = stats.optInt("undetected")
+            undetected = stats.optInt("undetected"),
+            reputation = reputation
         )
     }
 }

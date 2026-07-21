@@ -208,7 +208,8 @@ class FloatingShieldService : Service() {
                 if (q.isEmpty()) return@setOnClickListener
                 // Instant offline heuristic first, so the user always gets an
                 // answer even with no network.
-                renderResult(result, LinkScanner.scan(q))
+                val offline = LinkScanner.scan(q)
+                renderResult(result, offline)
                 // Then actually send it to VirusTotal (blocking network — off the
                 // main thread) and append the live verdict when it returns.
                 val vt = text("Checking VirusTotal…", 12, roboto(500), CY).apply {
@@ -220,16 +221,13 @@ class FloatingShieldService : Service() {
                     val verdict = VirusTotalUrl.scan(q)
                     vt.post {
                         when (verdict) {
-                            is UrlVerdict.Report -> {
-                                val c = if (verdict.malicious > 0) RD else if (verdict.suspicious > 0) AM else GR
-                                vt.setTextColor(c)
-                                vt.background = rounded(alpha(c, 0.1f), 10)
-                                vt.text = "VirusTotal · ${verdict.flagged}/${verdict.total} engines flagged"
-                            }
+                            // Got engine results — fuse them with the offline score.
+                            is UrlVerdict.Report -> renderCombined(result, offline, verdict)
                             is UrlVerdict.NotFound -> {
                                 vt.setTextColor(MUTED)
-                                vt.text = "VirusTotal · URL not seen before"
+                                vt.text = "VirusTotal · not seen before — showing offline result"
                             }
+                            // Network/API problem: keep the offline result, note why.
                             is UrlVerdict.Error -> {
                                 vt.setTextColor(AM)
                                 vt.text = "VirusTotal · ${verdict.message}"
@@ -306,6 +304,102 @@ class FloatingShieldService : Service() {
                 container.add(r, MP, WC, top = if (i == 0) dp(10) else dp(7))
             }
         }
+    }
+
+    /**
+     * Fuses the offline heuristic with VirusTotal's engine verdict into one
+     * final score, then rebuilds the result: the combined verdict on top, a
+     * trimmed VirusTotal summary (detections + community reputation — not the
+     * whole raw report), and the offline signals that fired.
+     */
+    private fun renderCombined(
+        container: LinearLayout,
+        offline: LinkScanner.Result,
+        vt: UrlVerdict.Report
+    ) = with(ui) {
+        container.removeAllViews()
+
+        val finalScore = combinedScore(offline.score, vt)
+        val (label, color) = verdictFor(finalScore)
+
+        // ---- combined verdict ----
+        val verdictCard = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(CARD_ALT, 16, alpha(color, 0.33f), 1)
+        }
+        verdictCard.pad(16, 16, 16, 16)
+        verdictCard.addView(scoreBadge(finalScore, color, 56, 14, 20))
+        val vtext = col()
+        vtext.addView(text(label, 15, sg(700), color))
+        vtext.addView(text("Offline + VirusTotal combined", 12, roboto(400), MUTED), LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
+        verdictCard.add(vtext, 0, WC, weight = 1f, left = dp(14))
+        container.add(verdictCard, MP, WC, top = dp(12))
+
+        // ---- VirusTotal summary (curated subset, not the full report) ----
+        val vtColor = when {
+            vt.malicious > 0 -> RD
+            vt.suspicious > 0 -> AM
+            else -> GR
+        }
+        val vtCard = col().apply { background = rounded(CARD_ALT, 13, alpha(vtColor, 0.28f), 1) }
+        vtCard.pad(13, 12, 13, 12)
+        vtCard.addView(text("VirusTotal", 11, jb(600), MUTED, upper = true))
+        vtCard.add(text("${vt.flagged}/${vt.total} security engines flagged this link", 13, sg(600), vtColor), MP, WC, top = dp(4))
+        vtCard.add(vtInfoRow("Malicious", vt.malicious.toString(), if (vt.malicious > 0) RD else MUTED), MP, WC, top = dp(9))
+        vtCard.add(vtInfoRow("Suspicious", vt.suspicious.toString(), if (vt.suspicious > 0) AM else MUTED), MP, WC, top = dp(5))
+        vtCard.add(vtInfoRow("Harmless / undetected", "${vt.harmless + vt.undetected}", MUTED), MP, WC, top = dp(5))
+        if (vt.reputation != 0) {
+            vtCard.add(vtInfoRow("Community reputation", vt.reputation.toString(), if (vt.reputation < 0) RD else GR), MP, WC, top = dp(5))
+        }
+        container.add(vtCard, MP, WC, top = dp(10))
+
+        // ---- offline signals that fired ----
+        val hits = offline.signals.filter { it.hit }
+        if (hits.isNotEmpty()) {
+            container.add(text("Offline signals", 11, jb(600), MUTED, upper = true), MP, WC, top = dp(12))
+            hits.forEachIndexed { i, s ->
+                val r = row().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rounded(CARD_ALT, 12, BORDER_FAINT, 1)
+                }
+                r.pad(12, 11, 12, 11)
+                val mark = text("!", 12, sg(700), RD).apply {
+                    gravity = Gravity.CENTER
+                    background = rounded(alpha(RD, 0.16f), 6)
+                }
+                r.addView(mark, LinearLayout.LayoutParams(dp(20), dp(20)))
+                r.add(text(s.label, 12, roboto(500), TEXT), 0, WC, weight = 1f, left = dp(11))
+                r.addView(text("+${s.pts}", 12, jb(600), RD))
+                container.add(r, MP, WC, top = if (i == 0) dp(8) else dp(7))
+            }
+        }
+    }
+
+    private fun vtInfoRow(label: String, value: String, valueColor: Int): LinearLayout = with(ui) {
+        val r = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        r.add(text(label, 12, roboto(400), MUTED), 0, WC, weight = 1f)
+        r.addView(text(value, 12, jb(600), valueColor))
+        r
+    }
+
+    /**
+     * VirusTotal is authoritative when it has data, so the combined score is the
+     * higher of the two sources — a threat flagged by either must not be diluted
+     * by the other. A single malicious engine is treated as dangerous.
+     */
+    private fun combinedScore(offline: Int, vt: UrlVerdict.Report): Int {
+        val vtScore = when {
+            vt.malicious > 0 -> (65 + vt.malicious * 5).coerceAtMost(100)
+            vt.suspicious > 0 -> (38 + vt.suspicious * 5).coerceAtMost(55)
+            else -> 0
+        }
+        return maxOf(offline, vtScore).coerceIn(0, 100)
+    }
+
+    private fun verdictFor(score: Int): Pair<String, Int> = when {
+        score >= 60 -> "Dangerous" to ui.RD
+        score >= 30 -> "Suspicious" to ui.AM
+        else -> "Looks safe" to ui.GR
     }
 
     /** Small helper: a tinted ImageView (Ui.icon lives in a UI package we avoid importing here). */
