@@ -19,14 +19,14 @@ import kotlin.math.min
  * instant. The features are the evidence the scan already gathered, so scoring
  * costs no extra work.
  *
- * The honesty this owes: the default weights are an **expert prior**, not the
- * product of training on a labelled corpus. They encode which features are known
- * to indicate malware, so the model is sensible from day one — but real accuracy
- * numbers need a real malicious-and-benign dataset to fit against, which this
- * project does not have. [LogisticModel] takes its weights as data precisely so
- * a trained model can replace the prior without touching anything else. Until
- * then this is a working classifier with an informed prior, described as such
- * rather than dressed up as a validated detector.
+ * The honesty this owes: the weights below are an **expert prior**, used as the
+ * pure-Kotlin fallback when the TFLite runtime is absent. The shipped
+ * `zeroday.tflite` asset is fit on a real labelled corpus (MalwareBazaar
+ * malware + F-Droid benign, exported by FeatureDumpTest and fitted by
+ * ml/train_zeroday_model.py — see docs/detection-rate.md), so on-device scores
+ * come from data-derived weights while this fallback remains the prior.
+ * [LogisticModel] takes its weights as data precisely so a trained model can
+ * replace the prior without touching anything else.
  */
 data class MlPrediction(
     /** False when there was not enough evidence to score (no deep scan). */

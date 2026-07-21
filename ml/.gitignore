@@ -3,3 +3,6 @@
 # git; the samples stay local.
 samples/
 *.apk
+mh1m-permissions/
+models/
+features.csv
