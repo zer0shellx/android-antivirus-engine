@@ -6,6 +6,10 @@ sealed class Screen {
     data class Apps(val filter: String = "all") : Screen()
     data class Detail(val appId: String, val tab: String = "overview") : Screen()
     data object Permissions : Screen()
+
+    /** Every installed app that holds one permission (e.g. "Microphone"). */
+    data class PermissionApps(val perm: String) : Screen()
+
     data object Accessibility : Screen()
     data object Foreground : Screen()
     data object Scan : Screen()
@@ -35,6 +39,7 @@ interface Nav {
 
     fun openApp(id: String) = go(Screen.Detail(id))
     fun setFilter(filter: String) = go(Screen.Apps(filter))
+    fun openPermission(perm: String) = go(Screen.PermissionApps(perm))
 
     // ---- app actions (implemented by the host activity) ----
 

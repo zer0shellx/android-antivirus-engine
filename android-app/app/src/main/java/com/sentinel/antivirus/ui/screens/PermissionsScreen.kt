@@ -42,14 +42,18 @@ fun permissionsScreen(ui: Ui, nav: Nav): View = with(ui) {
     val listCol = col()
     counts.forEachIndexed { i, (perm, count) ->
         val color = RiskEngine.permColor(perm)
-        val card = col().apply { background = rounded(CARD, 14, BORDER_FAINT, 1) }
+        val card = col().apply {
+            background = rounded(CARD, 14, BORDER_FAINT, 1)
+            onTap { nav.openPermission(perm) }
+        }
         card.pad(15, 13, 15, 13)
-        val head = row()
+        val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
         val left = row()
         left.addView(View(ctx).apply { background = rounded(color, 2) }, LinearLayout.LayoutParams(dp(8), dp(8)))
         left.add(text(perm, 14, roboto(500), TEXT), left = dp(9))
         head.add(left, weight = 1f)
         head.addView(text("$count apps", 13, jb(600), SUBTLE))
+        head.add(text("›", 17, roboto(400), FAINT), left = dp(8))
         card.add(head, MP, WC, bottom = dp(9))
         card.addView(progressBar(Math.round(count.toFloat() / maxC * 100), color, 6))
         listCol.add(card, MP, WC, top = if (i == 0) 0 else dp(9))

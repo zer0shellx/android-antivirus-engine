@@ -103,6 +103,7 @@ fun buildScreen(ui: Ui, nav: Nav, screen: Screen): View = when (screen) {
     is Screen.Apps -> appsScreen(ui, nav, screen.filter)
     is Screen.Detail -> detailScreen(ui, nav, screen.appId, screen.tab)
     is Screen.Permissions -> permissionsScreen(ui, nav)
+    is Screen.PermissionApps -> permissionAppsScreen(ui, nav, screen.perm)
     is Screen.Accessibility -> accessibilityScreen(ui, nav)
     is Screen.Foreground -> foregroundScreen(ui, nav)
     is Screen.Scan -> scanScreen(ui, nav)
