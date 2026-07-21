@@ -76,17 +76,30 @@ def load_dataset(path: Path) -> tuple[np.ndarray, np.ndarray]:
     """
     import csv
 
-    X, y = [], []
+    # The FeatureDumpTest harness appends, and only writes a header to an empty
+    # file. Re-running the dump without clearing features.csv therefore duplicates
+    # rows silently, which would quietly bias the fit toward whatever was dumped
+    # twice. Dedupe by file name (the first column) and report it, so a stale CSV
+    # is caught here instead of skewing the model.
+    X, y, seen, duplicates = [], [], set(), 0
     with path.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         missing = [f for f in FEATURE_ORDER if f not in (reader.fieldnames or [])]
         assert not missing, f"{path} is missing feature columns: {missing}"
         for row in reader:
+            name = row.get("file", "").strip()
+            if name and name in seen:
+                duplicates += 1
+                continue
+            if name:
+                seen.add(name)
             label = row["label"].strip().lower()
             assert label in ("malware", "benign"), f"unknown label {label!r} in {path}"
             X.append([float(row[f]) for f in FEATURE_ORDER])
             y.append(1.0 if label == "malware" else 0.0)
     assert X, f"no rows in {path}"
+    if duplicates:
+        print(f"  note: dropped {duplicates} duplicate row(s) -- {path.name} was appended more than once")
     return np.array(X, np.float32), np.array(y, np.float32)
 
 
@@ -114,6 +127,64 @@ def train(model: tf.keras.Model, X: np.ndarray, y: np.ndarray) -> None:
     learned = dict(zip(FEATURE_ORDER, model.get_layer("malicious").get_weights()[0].flatten()))
     top = sorted(learned.items(), key=lambda kv: -kv[1])[:5]
     print("  strongest weights: " + ", ".join(f"{k}={v:+.2f}" for k, v in top))
+
+    # Honesty about what the fit could and could not touch. A feature that never
+    # varies across the corpus has zero gradient, so its weight stays exactly at
+    # the expert prior no matter how long we train. Device-only evidence
+    # (reputation, installer, signer history) is left at its default by the
+    # offline dump, so those columns are constant here -- their weights ship as
+    # the prior, not as data-derived numbers, and that must not be dressed up.
+    constant = [FEATURE_ORDER[i] for i in range(X.shape[1]) if np.ptp(X[:, i]) == 0.0]
+    if constant:
+        print("  never varied in corpus, weight stays the expert prior: "
+              + ", ".join(f"{c}={learned[c]:+.2f}" for c in constant))
+
+
+def cross_validate(X: np.ndarray, y: np.ndarray, k: int = 5) -> None:
+    """Stratified k-fold estimate of how the fit generalises to unseen apps.
+
+    The in-sample metrics train() prints show only that the pipeline fits; they
+    say nothing about new apps. Here each fold rebuilds the model from the expert
+    prior and fits on k-1 folds, exactly as the shipped model is fit, then scores
+    the held-out fold it never saw. Pooling those held-out predictions gives the
+    honest generalisation number -- this is the cross-validated column in
+    docs/detection-rate.md, and it is reproducible from this script.
+    """
+    rng = np.random.default_rng(0)
+
+    # Stratified folds: split each class's indices separately so every fold keeps
+    # the corpus's malware/benign balance instead of drifting by chance.
+    folds: list[list[int]] = [[] for _ in range(k)]
+    for cls in (0.0, 1.0):
+        idx = np.where(y == cls)[0]
+        rng.shuffle(idx)
+        for i, sample in enumerate(idx):
+            folds[i % k].append(int(sample))
+
+    y_true, y_pred = [], []
+    for f in range(k):
+        test_idx = np.array(folds[f], dtype=int)
+        train_idx = np.array([i for g in range(k) if g != f for i in folds[g]], dtype=int)
+        if test_idx.size == 0 or train_idx.size == 0:
+            continue
+        fold_model = build_model()
+        fold_model.compile(
+            optimizer=tf.keras.optimizers.Adam(learning_rate=0.05),
+            loss="binary_crossentropy",
+        )
+        fold_model.fit(X[train_idx], y[train_idx], epochs=400, batch_size=32, verbose=0)
+        p = fold_model.predict(X[test_idx], verbose=0).flatten()
+        y_pred.extend((p >= 0.5).tolist())
+        y_true.extend(y[test_idx].tolist())
+
+    truth = np.array(y_true) == 1.0
+    pred = np.array(y_pred, dtype=bool)
+    print(f"{k}-fold cross-validation ({truth.size} held-out predictions):")
+    print(f"  overall accuracy : {(pred == truth).mean() * 100:.1f}%")
+    if truth.any():
+        print(f"  malware recall   : {pred[truth].mean() * 100:.1f}%")
+    if (~truth).any():
+        print(f"  benign accepted  : {(~pred[~truth]).mean() * 100:.1f}%")
 
 
 def export(model: tf.keras.Model) -> bytes:
@@ -157,7 +228,13 @@ def verify(model: tf.keras.Model, tflite_bytes: bytes, trained: bool) -> None:
 
     low, high = score([0.0] * len(FEATURE_ORDER)), score([1.0] * len(FEATURE_ORDER))
     if trained:
+        # Fitting can move the numbers, but two floors must hold or the model is
+        # broken regardless of the data: an app with no evidence at all cannot be
+        # called malicious, and an app that trips every feature cannot be called
+        # benign. `low < high` alone would pass a model that fit backwards.
         assert low < high, f"benign {low:.3f} not below malicious {high:.3f}"
+        assert low < 0.5, f"no-evidence app scored malicious ({low:.3f})"
+        assert high >= 0.5, f"every-feature app scored benign ({high:.3f})"
     else:
         assert low < 0.05, "benign scored high"
         assert high > 0.99, "malicious scored low"
@@ -181,6 +258,7 @@ def main() -> int:
     if trained:
         X, y = load_dataset(dataset)
         train(model, X, y)
+        cross_validate(X, y)
     else:
         print(f"no dataset at {dataset} -- exporting the expert prior unchanged")
     tflite_bytes = export(model)

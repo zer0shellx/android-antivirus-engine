@@ -1,5 +1,6 @@
 package com.sentinel.antivirus.data.deep
 
+import com.sentinel.antivirus.data.PermissionVocabulary
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -57,7 +58,7 @@ class FeatureDumpTest {
                     continue
                 }
                 val evidence = ScanEvidence(
-                    permissions = deep.components.permissions.mapNotNull { PERM_MAP[it] }.toSet(),
+                    permissions = friendlyPermissions(deep.components),
                     strings = deep.strings,
                     apiCalls = deep.apiCalls,
                     certificate = deep.certificate,
@@ -87,38 +88,22 @@ class FeatureDumpTest {
         println("unreadable  : $unreadable")
     }
 
-    companion object {
-        /**
-         * Android permission constant -> friendly name. Mirrors AppCatalog.PERM_MAP
-         * in the app, which cannot load on a plain JVM (it is an Android-bound
-         * object); the two must agree or offline rows would speak a different
-         * vocabulary than on-device ones.
-         */
-        private val PERM_MAP = mapOf(
-            "android.permission.CAMERA" to "Camera",
-            "android.permission.RECORD_AUDIO" to "Microphone",
-            "android.permission.ACCESS_FINE_LOCATION" to "Location",
-            "android.permission.ACCESS_COARSE_LOCATION" to "Location",
-            "android.permission.ACCESS_BACKGROUND_LOCATION" to "Location",
-            "android.permission.READ_SMS" to "SMS",
-            "android.permission.SEND_SMS" to "SMS",
-            "android.permission.RECEIVE_SMS" to "SMS",
-            "android.permission.READ_CONTACTS" to "Contacts",
-            "android.permission.WRITE_CONTACTS" to "Contacts",
-            "android.permission.READ_EXTERNAL_STORAGE" to "Storage",
-            "android.permission.WRITE_EXTERNAL_STORAGE" to "Storage",
-            "android.permission.MANAGE_EXTERNAL_STORAGE" to "Storage",
-            "android.permission.READ_MEDIA_IMAGES" to "Storage",
-            "android.permission.READ_MEDIA_VIDEO" to "Storage",
-            "android.permission.READ_MEDIA_AUDIO" to "Storage",
-            "android.permission.READ_PHONE_STATE" to "Phone",
-            "android.permission.CALL_PHONE" to "Phone",
-            "android.permission.READ_CALL_LOG" to "Phone",
-            "android.permission.BLUETOOTH" to "Bluetooth",
-            "android.permission.BLUETOOTH_CONNECT" to "Bluetooth",
-            "android.permission.BLUETOOTH_SCAN" to "Bluetooth",
-            "android.permission.SYSTEM_ALERT_WINDOW" to "Overlay",
-            "android.permission.REQUEST_INSTALL_PACKAGES" to "Package Install"
-        )
+    /**
+     * The friendly permission set for a statically-parsed manifest, derived the
+     * same way [AppCatalog] derives it on the device: `uses-permission` entries
+     * through [PermissionVocabulary.PERM_MAP], plus services guarded by a bind
+     * permission (accessibility, notification listener) through
+     * [PermissionVocabulary.SERVICE_BIND_PERMISSIONS]. Both sides read the same
+     * maps, so an offline feature row cannot speak a different vocabulary than an
+     * on-device one — the accessibility feature in particular now fires in both.
+     */
+    private fun friendlyPermissions(components: ComponentEvidence): Set<String> {
+        val perms = components.permissions.mapNotNull { PermissionVocabulary.PERM_MAP[it] }.toMutableSet()
+        components.components.forEach { c ->
+            if (c.type == "service") {
+                PermissionVocabulary.SERVICE_BIND_PERMISSIONS[c.permission]?.let(perms::add)
+            }
+        }
+        return perms
     }
 }

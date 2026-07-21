@@ -55,18 +55,33 @@ Results, stated two ways because they mean different things:
 
 | Metric | In-sample (fit data) | 5-fold cross-validated |
 |--------|----------------------|------------------------|
-| Overall accuracy | 84.8% | 76.8% |
-| Malware recall | 87.2% | 53.8% |
-| Benign accepted | 83.3% | 91.7% |
+| Overall accuracy | 84.8% | 80.8% |
+| Malware recall | 87.2% | 76.9% |
+| Benign accepted | 83.3% | 83.3% |
 
 The cross-validated column is the honest generalisation estimate: on unseen
-apps from these sources, expect roughly three-quarters accuracy with a ~8%
-benign false-positive rate. The in-sample column shows the pipeline fits, not
-that the model is good. Ninety-nine samples is a small corpus; the model is a
-working second opinion whose weights are now data-derived, and re-running the
-pipeline on a larger corpus improves it without code changes. The rule engine
-remains the primary detector; the ML score can raise a verdict, never lower
-one.
+apps from these sources, expect roughly 80% accuracy with a ~17% benign
+false-positive rate. It is produced by `train_zeroday_model.py` itself
+(a stratified 5-fold pass that refits from the prior on each fold and scores the
+held-out samples), so the number above is reproducible, not quoted from
+throwaway code. The in-sample column shows the pipeline fits, not that the model
+is good. Ninety-nine samples is a small corpus; the model is a working second
+opinion whose weights are now data-derived, and re-running the pipeline on a
+larger corpus improves it without code changes. The rule engine remains the
+primary detector; the ML score can raise a verdict, never lower one.
+
+**One honesty caveat on "data-derived".** Three features are device-only —
+`reputation_flag`, `installer_unknown`, and the signer-history half of
+`signer_anomaly` — and the offline dump leaves them at their defaults rather
+than inventing them, so they are constant across the whole corpus. A constant
+column has no gradient, so its weight ships at the **expert prior**, not fitted
+from data. `reputation_flag` (prior weight 2.6) is the largest weight in the
+model, so this matters: on-device those features still fire and still count, but
+their weights were chosen by hand, not learned. `train_zeroday_model.py` now
+prints exactly which weights stayed at the prior for this reason. Everything
+that varies in the corpus — packing, taint, permissions (now including
+accessibility services, which the dump previously missed), entropy, and the
+rest — is genuinely data-derived.
 
 ## MH-1M permissions dataset: attempted, rejected on evidence
 

@@ -6,3 +6,4 @@ samples/
 mh1m-permissions/
 models/
 features.csv
+__pycache__/

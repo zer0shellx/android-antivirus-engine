@@ -40,33 +40,12 @@ object AppCatalog {
         0xFF0891B2, 0xFF15803D, 0xFF166534, 0xFF334155, 0xFF9333EA
     )
 
-    /** Android permission constant -> the friendly names used by the engine. */
-    private val PERM_MAP = mapOf(
-        "android.permission.CAMERA" to "Camera",
-        "android.permission.RECORD_AUDIO" to "Microphone",
-        "android.permission.ACCESS_FINE_LOCATION" to "Location",
-        "android.permission.ACCESS_COARSE_LOCATION" to "Location",
-        "android.permission.ACCESS_BACKGROUND_LOCATION" to "Location",
-        "android.permission.READ_SMS" to "SMS",
-        "android.permission.SEND_SMS" to "SMS",
-        "android.permission.RECEIVE_SMS" to "SMS",
-        "android.permission.READ_CONTACTS" to "Contacts",
-        "android.permission.WRITE_CONTACTS" to "Contacts",
-        "android.permission.READ_EXTERNAL_STORAGE" to "Storage",
-        "android.permission.WRITE_EXTERNAL_STORAGE" to "Storage",
-        "android.permission.MANAGE_EXTERNAL_STORAGE" to "Storage",
-        "android.permission.READ_MEDIA_IMAGES" to "Storage",
-        "android.permission.READ_MEDIA_VIDEO" to "Storage",
-        "android.permission.READ_MEDIA_AUDIO" to "Storage",
-        "android.permission.READ_PHONE_STATE" to "Phone",
-        "android.permission.CALL_PHONE" to "Phone",
-        "android.permission.READ_CALL_LOG" to "Phone",
-        "android.permission.BLUETOOTH" to "Bluetooth",
-        "android.permission.BLUETOOTH_CONNECT" to "Bluetooth",
-        "android.permission.BLUETOOTH_SCAN" to "Bluetooth",
-        "android.permission.SYSTEM_ALERT_WINDOW" to "Overlay",
-        "android.permission.REQUEST_INSTALL_PACKAGES" to "Package Install"
-    )
+    /**
+     * Android permission constant -> the friendly names used by the engine.
+     * Shared with the offline ML feature dump via [PermissionVocabulary] so the
+     * device and the training harness cannot drift apart.
+     */
+    private val PERM_MAP = PermissionVocabulary.PERM_MAP
 
     /**
      * Android permission constants mapped to the friendly names rules and the UI
@@ -170,10 +149,7 @@ object AppCatalog {
         val perms = buildList {
             pkg.requestedPermissions?.forEach { PERM_MAP[it]?.let(::add) }
             pkg.services?.forEach { svc ->
-                when (svc.permission) {
-                    "android.permission.BIND_ACCESSIBILITY_SERVICE" -> add("Accessibility")
-                    "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" -> add("Notification Listener")
-                }
+                PermissionVocabulary.SERVICE_BIND_PERMISSIONS[svc.permission]?.let(::add)
             }
         }.distinct()
 
