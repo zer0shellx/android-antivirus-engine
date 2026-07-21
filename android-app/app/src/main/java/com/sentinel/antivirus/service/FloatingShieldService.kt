@@ -30,6 +30,8 @@ import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.LinkScanner
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.network.UrlVerdict
+import com.sentinel.antivirus.network.VirusTotalUrl
 import kotlin.math.abs
 
 /**
@@ -183,10 +185,9 @@ class FloatingShieldService : Service() {
 
         // input
         val input = EditText(ctx).apply {
-            hint = "https://example.com/login"
+            hint = "Paste a link to check…"
             setHintTextColor(FAINT)
             setTextColor(TEXT)
-            setText("http://secure-login.account-verify.tk/free.apk")
             textSize = 13f
             typeface = jb(400)
             background = rounded(CARD_ALT, 12, BORDER_FAINT, 1)
@@ -204,7 +205,38 @@ class FloatingShieldService : Service() {
             background = rounded(CY, 13)
             setOnClickListener {
                 val q = input.text.toString().trim()
-                if (q.isNotEmpty()) renderResult(result, LinkScanner.scan(q))
+                if (q.isEmpty()) return@setOnClickListener
+                // Instant offline heuristic first, so the user always gets an
+                // answer even with no network.
+                renderResult(result, LinkScanner.scan(q))
+                // Then actually send it to VirusTotal (blocking network — off the
+                // main thread) and append the live verdict when it returns.
+                val vt = text("Checking VirusTotal…", 12, roboto(500), CY).apply {
+                    background = rounded(alpha(CY, 0.1f), 10)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                result.add(vt, MP, WC, top = dp(12))
+                Thread {
+                    val verdict = VirusTotalUrl.scan(q)
+                    vt.post {
+                        when (verdict) {
+                            is UrlVerdict.Report -> {
+                                val c = if (verdict.malicious > 0) RD else if (verdict.suspicious > 0) AM else GR
+                                vt.setTextColor(c)
+                                vt.background = rounded(alpha(c, 0.1f), 10)
+                                vt.text = "VirusTotal · ${verdict.flagged}/${verdict.total} engines flagged"
+                            }
+                            is UrlVerdict.NotFound -> {
+                                vt.setTextColor(MUTED)
+                                vt.text = "VirusTotal · URL not seen before"
+                            }
+                            is UrlVerdict.Error -> {
+                                vt.setTextColor(AM)
+                                vt.text = "VirusTotal · ${verdict.message}"
+                            }
+                        }
+                    }
+                }.start()
             }
         }
         scanBtn.addView(tintedIcon(R.drawable.ic_search_sm, 16, ON_CY))

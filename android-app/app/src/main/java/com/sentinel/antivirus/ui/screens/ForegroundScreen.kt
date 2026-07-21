@@ -30,7 +30,7 @@ fun foregroundScreen(ui: Ui, nav: Nav): View = with(ui) {
         }
         card.pad(14, 14, 14, 14)
         val head = row()
-        head.addView(appIcon(a.letter, a.iconBg.toInt(), 36, 10, 15))
+        head.addView(appLogo(a.pkg, a.letter, a.iconBg.toInt(), 36, 10, 15))
         val mid = col()
         mid.addView(text(a.name, 14, sg(600), TEXT))
         mid.addView(text("${s.name} · ${s.type}", 11, jb(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(1) })

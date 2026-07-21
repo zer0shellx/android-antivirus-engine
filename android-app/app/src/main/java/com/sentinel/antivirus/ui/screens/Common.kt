@@ -1,17 +1,43 @@
 package com.sentinel.antivirus.ui.screens
 
+import android.graphics.Outline
 import android.graphics.PorterDuff
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import com.sentinel.antivirus.core.AppIcons
 import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.ui.Nav
 import com.sentinel.antivirus.ui.Screen
 
 /** A key/value/colour triple for the metadata grids. */
 data class MetaItem(val k: String, val v: String, val c: Int)
+
+/**
+ * The app's real launcher icon, clipped to the rounded-square design. Falls back
+ * to the coloured first-letter tile ([Ui.appIcon]) for packages whose icon can't
+ * be loaded (sample data, or an app that isn't really installed).
+ */
+fun Ui.appLogo(pkg: String, letter: String, bgColor: Int, sizeDp: Number, radiusDp: Number, fontSp: Number): View {
+    val drawable = AppIcons.load(ctx, pkg) ?: return appIcon(letter, bgColor, sizeDp, radiusDp, fontSp)
+    val radiusPx = dp(radiusDp).toFloat()
+    return ImageView(ctx).apply {
+        setImageDrawable(drawable)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        background = rounded(CARD_ALT, radiusDp)          // shows behind transparent icons
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, outline: Outline) {
+                outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
+            }
+        }
+        layoutParams = ViewGroup.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+}
 
 /** iOS-style on/off switch. Caller attaches the click listener and sizes it 52x30. */
 fun Ui.toggleSwitch(on: Boolean, onColor: Int = GR): FrameLayout {

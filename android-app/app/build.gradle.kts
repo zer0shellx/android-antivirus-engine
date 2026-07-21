@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// The VirusTotal API key is read from local.properties (git-ignored, never
+// committed) and exposed to code via BuildConfig.VIRUSTOTAL_API_KEY.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val virusTotalKey: String = localProps.getProperty("VIRUSTOTAL_API_KEY", "")
 
 android {
     namespace = "com.sentinel.antivirus"
@@ -19,6 +29,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "VIRUSTOTAL_API_KEY", "\"$virusTotalKey\"")
 
         // TensorFlow Lite ships a native library per CPU type. Keeping only the
         // two that matter for API 28-34 -- 64-bit ARM (every modern phone) and
@@ -57,6 +69,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

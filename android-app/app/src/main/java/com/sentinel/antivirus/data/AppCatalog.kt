@@ -147,7 +147,20 @@ object AppCatalog {
         val system = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
         val perms = buildList {
-            pkg.requestedPermissions?.forEach { PERM_MAP[it]?.let(::add) }
+            // Count only permissions the user has actually GRANTED, not merely
+            // ones the app declares. requestedPermissions is the manifest wish
+            // list; requestedPermissionsFlags carries the live grant state, so a
+            // permission revoked in system Settings clears its GRANTED bit and
+            // drops out here on the next reload.
+            val requested = pkg.requestedPermissions
+            val flags = pkg.requestedPermissionsFlags
+            if (requested != null) {
+                for (i in requested.indices) {
+                    val granted = flags != null && i < flags.size &&
+                        (flags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                    if (granted) PERM_MAP[requested[i]]?.let(::add)
+                }
+            }
             pkg.services?.forEach { svc ->
                 PermissionVocabulary.SERVICE_BIND_PERMISSIONS[svc.permission]?.let(::add)
             }

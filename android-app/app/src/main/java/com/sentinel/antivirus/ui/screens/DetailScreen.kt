@@ -36,7 +36,7 @@ fun detailScreen(ui: Ui, nav: Nav, appId: String, tab: String): View = with(ui) 
     // ---- identity ----
     val ident = row()
     ident.pad(18, 8, 18, 0)
-    ident.addView(appIcon(app.letter, app.iconBg.toInt(), 58, 16, 24))
+    ident.addView(appLogo(app.pkg, app.letter, app.iconBg.toInt(), 58, 16, 24))
     val idCol = col()
     idCol.addView(text(app.name, 20, sg(700), TEXT))
     idCol.addView(text(app.pkg, 12, jb(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })

@@ -30,7 +30,7 @@ fun accessibilityScreen(ui: Ui, nav: Nav): View = with(ui) {
             onTap { nav.openApp(a.id) }
         }
         card.pad(13, 13, 13, 13)
-        card.addView(appIcon(a.letter, a.iconBg.toInt(), 44, 12, 18))
+        card.addView(appLogo(a.pkg, a.letter, a.iconBg.toInt(), 44, 12, 18))
         val mid = col()
         mid.addView(text(a.name, 14, sg(600), TEXT))
         // "Declares", not "ENABLED": this comes from the app's manifest, which

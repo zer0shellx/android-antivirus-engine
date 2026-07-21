@@ -150,6 +150,15 @@ class MainActivity : AppCompatActivity(), Nav {
             pendingShield = false
             enableShield()
         }
+        // Re-read installed apps whenever we come back to the foreground, so a
+        // permission the user revoked in system Settings (or an app they just
+        // installed/removed) is reflected instead of the list cached at startup.
+        if (AppCatalog.loadedFromDevice) {
+            Thread {
+                AppCatalog.load(this)
+                runOnUiThread { if (!isFinishing && !isDestroyed) render() }
+            }.start()
+        }
     }
 
     // ---- Nav: navigation -------------------------------------------------
