@@ -126,4 +126,19 @@ class VpnFirewallService : VpnService() {
         runCatching { tunnel?.close() }
         super.onDestroy()
     }
+
+    companion object {
+        /**
+         * Start the firewall. The caller must have obtained VPN consent first via
+         * [android.net.VpnService.prepare]; without it the OS ignores the start.
+         */
+        fun start(ctx: android.content.Context) {
+            ctx.startService(Intent(ctx, VpnFirewallService::class.java))
+        }
+
+        /** Tear the tunnel down; the OS restores normal networking. */
+        fun stop(ctx: android.content.Context) {
+            ctx.stopService(Intent(ctx, VpnFirewallService::class.java))
+        }
+    }
 }

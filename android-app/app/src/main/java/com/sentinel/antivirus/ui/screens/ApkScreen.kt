@@ -176,6 +176,45 @@ fun apkScreen(ui: Ui, nav: Nav): View = with(ui) {
         root.add(deep, MP, WC)
     }
 
+    // ---- ML zero-day model (from the deep-scan verdict) ----
+    val mlp = result.verdict?.ml
+    if (mlp != null && mlp.scored) {
+        root.add(sectionLabel("ML zero-day model"), MP, WC, top = dp(18), bottom = dp(10))
+        val pct = (mlp.probability * 100).toInt()
+        val c = if (pct >= 85) RD else if (pct >= 30) AM else GR
+        val card = col().apply { background = rounded(CARD_ALT, 14, BORDER_FAINT, 1) }
+        card.pad(14, 13, 14, 13)
+        val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        head.add(text("Malicious probability", 13, roboto(500), TEXT), weight = 1f)
+        head.addView(text("$pct%", 15, jb(700), c))
+        card.add(head, MP, WC, bottom = dp(9))
+        card.addView(progressBar(pct, c, 6))
+        if (mlp.topFactors.isNotEmpty()) {
+            card.add(text("Top factors: ${mlp.topFactors.joinToString(", ")}", 11, roboto(400), MUTED, lineHeightMul = 1.4f), MP, WC, top = dp(9))
+        }
+        root.add(card, MP, WC)
+    }
+
+    // ---- cloud reputation (VirusTotal via the backend) ----
+    val repv = result.verdict?.reputation
+    if (repv != null && repv.checked) {
+        root.add(sectionLabel("Cloud reputation"), MP, WC, top = dp(18), bottom = dp(10))
+        val total = repv.malicious + repv.suspicious + repv.harmless + repv.undetected
+        val c = if (repv.malicious >= 5) RD else if (repv.malicious >= 1) AM else GR
+        val card = col().apply { background = rounded(CARD_ALT, 14, alpha(c, 0.22f), 1) }
+        card.pad(14, 13, 14, 13)
+        val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        head.add(text("VirusTotal engines", 13, roboto(500), TEXT), weight = 1f)
+        head.addView(text("${repv.malicious} / $total flagged", 14, jb(600), c))
+        card.addView(head, LinearLayout.LayoutParams(MP, WC))
+        card.add(text("${repv.malicious} malicious · ${repv.suspicious} suspicious · ${repv.harmless} clean", 11, roboto(400), MUTED), MP, WC, top = dp(6))
+        if (repv.flaggedIndicators.isNotEmpty()) {
+            card.add(text("Flagged network indicators:", 11, roboto(500), RD), MP, WC, top = dp(8))
+            card.add(text(repv.flaggedIndicators.joinToString("\n") { "· $it" }, 10, jb(400), FAINT, lineHeightMul = 1.35f), MP, WC, top = dp(3))
+        }
+        root.add(card, MP, WC)
+    }
+
     // ---- APK metadata grid (when the file parsed as an APK) ----
     val meta = result.meta
     if (meta != null) {

@@ -32,7 +32,20 @@ data class ScanVerdict(
     val score: Int,
     val reasons: List<String>,
     val signature: SigMatch? = null,
-    val hits: List<RuleHit> = emptyList()
+    val hits: List<RuleHit> = emptyList(),
+    /**
+     * The ML zero-day model's opinion over the same evidence, kept so the UI can
+     * show the probability and the features that drove it. Null when the model
+     * did not score (no deep scan). It informs the verdict but never appears in
+     * [score], which is reserved for the rule engine.
+     */
+    val ml: MlPrediction? = null,
+    /**
+     * Third-party hash reputation (VirusTotal via the backend), kept so the UI
+     * can show how many engines were consulted and how many flagged the file.
+     * Null when reputation was not checked for this scan.
+     */
+    val reputation: ReputationEvidence? = null
 ) {
     val isThreat: Boolean get() = verdict == Verdict.MALICIOUS || verdict == Verdict.HIGH_RISK
 
@@ -82,6 +95,11 @@ object VerdictEngine {
         reputation: ReputationEvidence = ReputationEvidence.NONE,
         ml: MlPrediction = MlPrediction.NONE
     ): ScanVerdict {
+        // Carried onto every verdict so the UI can show the evidence, not just
+        // the reasons text. Null when the source had nothing to say.
+        val repEvidence = reputation.takeIf { it.checked }
+        val mlEvidence = ml.takeIf { it.scored }
+
         // 1. A known hash ends the discussion.
         if (signature != null) {
             return ScanVerdict(
@@ -89,7 +107,8 @@ object VerdictEngine {
                 score = 100,
                 reasons = listOf("File hash matches known threat: ${signature.name} (${signature.category})"),
                 signature = signature,
-                hits = hits
+                hits = hits,
+                reputation = repEvidence
             )
         }
 
@@ -105,7 +124,8 @@ object VerdictEngine {
                 reasons = listOf(
                     "File hash flagged by ${reputation.malicious} third-party engines (VirusTotal)"
                 ),
-                hits = hits
+                hits = hits,
+                reputation = repEvidence
             )
         }
 
@@ -138,7 +158,9 @@ object VerdictEngine {
                 score = score,
                 reasons = listOf("No signature match; no risky behaviour in the manifest") +
                     "Code was not analysed — signature and manifest checks only",
-                hits = hits
+                hits = hits,
+                ml = mlEvidence,
+                reputation = repEvidence
             )
         }
 
@@ -164,6 +186,9 @@ object VerdictEngine {
             reasons += "No signature match; no rules triggered"
         }
 
-        return ScanVerdict(verdict = verdict, score = score, reasons = reasons, hits = hits)
+        return ScanVerdict(
+            verdict = verdict, score = score, reasons = reasons, hits = hits,
+            ml = mlEvidence, reputation = repEvidence
+        )
     }
 }

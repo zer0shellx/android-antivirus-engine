@@ -9,8 +9,10 @@ import com.sentinel.antivirus.data.deep.RuleDb
 import com.sentinel.antivirus.data.deep.RuleEngine
 import com.sentinel.antivirus.data.deep.RuleHit
 import com.sentinel.antivirus.data.deep.ScanEvidence
+import com.sentinel.antivirus.data.deep.ScanOrchestrator
 import com.sentinel.antivirus.data.deep.ScanVerdict
 import com.sentinel.antivirus.data.deep.VerdictEngine
+import com.sentinel.antivirus.data.deep.ZeroDayClassifier
 import java.io.File
 
 /** Manifest metadata parsed out of a scanned APK, when it is a valid APK. */
@@ -146,6 +148,14 @@ object ApkScanner {
             )
             val hits = RuleEngine.evaluate(evidence, RuleDb.rules)
 
+            // A picked file is a targeted, one-off scan the user asked for
+            // directly — exactly the case that earns the same ML second opinion
+            // and cloud reputation lookup an installed-app deep scan gets. The
+            // reputation call returns NONE when no backend is configured, so this
+            // only ever adds detection, never blocks a scan.
+            val ml = ZeroDayClassifier.classify(evidence, tflite = ScanOrchestrator.mlModel(ctx))
+            val reputation = Backend.fetchReputation(hashes.sha256)
+
             return ApkScanResult(
                 fileName = name,
                 sizeLabel = sizeLabel(size),
@@ -156,7 +166,8 @@ object ApkScanner {
                 uri = uri,
                 verdict = VerdictEngine.decide(
                     signature, hits, scanCompleted = true,
-                    deepCompleted = deep.complete || deep.codeless
+                    deepCompleted = deep.complete || deep.codeless,
+                    reputation = reputation, ml = ml
                 ),
                 hits = hits,
                 nativeLibs = deep.nativeLibs,

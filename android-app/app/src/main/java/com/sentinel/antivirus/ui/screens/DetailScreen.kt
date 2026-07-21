@@ -292,6 +292,47 @@ private fun detailBehavior(ui: Ui, app: AppInfo, content: LinearLayout) = with(u
             }
             content.add(reasonView, MP, WC, top = if (index == 0) 0 else dp(6))
         }
+
+        // ---- ML zero-day second opinion (shown when the model scored) ----
+        val ml = analysis.ml
+        if (ml != null && ml.scored) {
+            content.add(sectionLabel("ML zero-day model"), MP, WC, top = dp(16), bottom = dp(10))
+            val pct = (ml.probability * 100).toInt()
+            val c = if (pct >= 85) RD else if (pct >= 30) AM else GR
+            val card = col().apply { background = rounded(CARD_ALT, 12, BORDER_FAINT, 1) }
+            card.pad(14, 13, 14, 13)
+            val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            head.add(text("Malicious probability", 13, roboto(500), TEXT), weight = 1f)
+            head.addView(text("$pct%", 15, jb(700), c))
+            card.add(head, MP, WC, bottom = dp(9))
+            card.addView(progressBar(pct, c, 6))
+            if (ml.topFactors.isNotEmpty()) {
+                card.add(text("Top factors: ${ml.topFactors.joinToString(", ")}", 11, roboto(400), MUTED, lineHeightMul = 1.4f), MP, WC, top = dp(9))
+            }
+            card.add(text("A logistic model over the whole evidence picture. It can raise a clean verdict, never lower one.", 10, roboto(400), FAINT, lineHeightMul = 1.4f), MP, WC, top = dp(7))
+            content.add(card, MP, WC)
+        }
+
+        // ---- third-party reputation (VirusTotal via the backend) ----
+        val rep = analysis.reputation
+        if (rep != null && rep.checked) {
+            content.add(sectionLabel("Cloud reputation"), MP, WC, top = dp(16), bottom = dp(10))
+            val total = rep.malicious + rep.suspicious + rep.harmless + rep.undetected
+            val c = if (rep.malicious >= 5) RD else if (rep.malicious >= 1) AM else GR
+            val card = col().apply { background = rounded(CARD_ALT, 12, alpha(c, 0.22f), 1) }
+            card.pad(14, 13, 14, 13)
+            val head = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            head.add(text("VirusTotal engines", 13, roboto(500), TEXT), weight = 1f)
+            head.addView(text("${rep.malicious} / $total flagged", 14, jb(600), c))
+            card.addView(head, LinearLayout.LayoutParams(MP, WC))
+            card.add(text("${rep.malicious} malicious · ${rep.suspicious} suspicious · ${rep.harmless} clean", 11, roboto(400), MUTED), MP, WC, top = dp(6))
+            if (rep.flaggedIndicators.isNotEmpty()) {
+                card.add(text("Flagged network indicators:", 11, roboto(500), RD), MP, WC, top = dp(8))
+                card.add(text(rep.flaggedIndicators.joinToString("\n") { "· $it" }, 10, jb(400), FAINT, lineHeightMul = 1.35f), MP, WC, top = dp(3))
+            }
+            content.add(card, MP, WC)
+        }
+
         content.add(sectionLabel("Manifest risk indicators"), MP, WC, top = dp(16), bottom = dp(10))
     }
     if (app.sig != null) {

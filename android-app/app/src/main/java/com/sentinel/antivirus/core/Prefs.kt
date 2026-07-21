@@ -14,6 +14,7 @@ object Prefs {
     private const val K_PASS = "passcode_hash"
     private const val K_PROTECTION = "protection_on"
     private const val K_SHIELD = "shield_on"
+    private const val K_VPN = "vpn_firewall_on"
     private const val K_DEVICE_ID = "device_id"
     private const val K_INTEGRITY_KEY = "integrity_key"
     private const val K_BACKEND_URL = "backend_url"
@@ -52,6 +53,11 @@ object Prefs {
     var shieldOn: Boolean
         get() = sp.getBoolean(K_SHIELD, false)
         set(v) = sp.edit().putBoolean(K_SHIELD, v).apply()
+
+    /** On/off state of the local VPN network firewall (DNS-block). */
+    var vpnOn: Boolean
+        get() = sp.getBoolean(K_VPN, false)
+        set(v) = sp.edit().putBoolean(K_VPN, v).apply()
 
     // ---- backend ----
 

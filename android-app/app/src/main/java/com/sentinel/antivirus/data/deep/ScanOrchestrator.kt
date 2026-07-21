@@ -84,7 +84,9 @@ object ScanOrchestrator {
     @Volatile
     private var tfliteLoaded = false
 
-    private fun mlModel(ctx: Context): TfliteZeroDayModel? {
+    /** The shared, lazily-loaded TFLite model. Public so the picked-file APK
+     *  scanner runs the same trained model the installed-app scan does. */
+    fun mlModel(ctx: Context): TfliteZeroDayModel? {
         if (!tfliteLoaded) {
             synchronized(this) {
                 if (!tfliteLoaded) {

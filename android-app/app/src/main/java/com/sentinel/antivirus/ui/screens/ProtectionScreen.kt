@@ -116,6 +116,24 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     shieldRow.addView(shieldToggle, LinearLayout.LayoutParams(dp(52), dp(30)))
     root.add(shieldRow, MP, WC, top = dp(10))
 
+    // network firewall (local VPN) row
+    val vpnOn = nav.isVpnOn()
+    val vpnRow = row().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(CARD, 15, BORDER_FAINT, 1)
+    }
+    vpnRow.pad(14, 14, 14, 14)
+    val vpnIcon = FrameLayout(ctx).apply { background = rounded(alpha(PU, 0.14f), 11) }
+    vpnIcon.addView(icon(R.drawable.ic_nav_shield, 22, PU), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+    vpnRow.addView(vpnIcon, LinearLayout.LayoutParams(dp(40), dp(40)))
+    val vpnMid = col()
+    vpnMid.addView(text("Network firewall", 15, sg(600), TEXT))
+    vpnMid.addView(text("Block malware domains via an on-device VPN", 12, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
+    vpnRow.add(vpnMid, 0, WC, weight = 1f, left = dp(14), right = dp(12))
+    val vpnToggle = toggleSwitch(vpnOn, PU).apply { onTap { nav.requestSetVpn(!vpnOn) } }
+    vpnRow.addView(vpnToggle, LinearLayout.LayoutParams(dp(52), dp(30)))
+    root.add(vpnRow, MP, WC, top = dp(10))
+
     // ---- live monitor ----
     root.add(sectionLabel("Live monitor"), MP, WC, top = dp(22), bottom = dp(10))
 

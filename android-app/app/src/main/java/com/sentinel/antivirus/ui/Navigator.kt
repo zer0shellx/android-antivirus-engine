@@ -51,6 +51,11 @@ interface Nav {
 
     fun isShieldOn(): Boolean
 
+    /** Toggle the local VPN network firewall (handles the VPN consent prompt). */
+    fun requestSetVpn(on: Boolean)
+
+    fun isVpnOn(): Boolean
+
     fun hasPasscode(): Boolean
 
     /** Open the system file picker, hash the chosen file against the signature DB, and show the result. */

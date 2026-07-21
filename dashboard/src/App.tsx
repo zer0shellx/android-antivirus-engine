@@ -19,6 +19,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -52,6 +53,20 @@ export default function App() {
     const id = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(id);
   }, [authed, load]);
+
+  // Threat-intel exports the backend serves: a CSV of detections and a STIX 2.1
+  // bundle. Both are fetched with the operator key and saved to disk.
+  const exportFile = useCallback(async (kind: "csv" | "stix") => {
+    setExporting(true);
+    try {
+      if (kind === "csv") await api.exportDetectionsCsv();
+      else await api.exportStix();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
+  }, []);
 
   // A backend with no AVENGINE_API_KEY set accepts anyone. Probing /health lets
   // the gate skip itself rather than demanding a key that does not exist.
@@ -87,6 +102,12 @@ export default function App() {
         </div>
         <button className="ghost" onClick={() => void load()} disabled={loading}>
           Refresh
+        </button>
+        <button className="ghost" onClick={() => void exportFile("csv")} disabled={exporting || !online}>
+          Export CSV
+        </button>
+        <button className="ghost" onClick={() => void exportFile("stix")} disabled={exporting || !online}>
+          Export STIX
         </button>
       </header>
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.PorterDuff
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -37,6 +38,7 @@ import com.sentinel.antivirus.data.StorageScanner
 import com.sentinel.antivirus.data.SyncResult
 import com.sentinel.antivirus.service.FloatingShieldService
 import com.sentinel.antivirus.service.ProtectionService
+import com.sentinel.antivirus.service.VpnFirewallService
 import com.sentinel.antivirus.service.SignatureSyncJob
 import com.sentinel.antivirus.service.ThreatNotifier
 import com.sentinel.antivirus.ui.Nav
@@ -63,6 +65,19 @@ class MainActivity : AppCompatActivity(), Nav {
     private val folderPickLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) scanFolder(uri)
+        }
+
+    // The system VPN consent dialog. Approving it lets the firewall become the
+    // device's network gateway; only then may the service start.
+    private val vpnConsentLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode == RESULT_OK) {
+                Prefs.vpnOn = true
+                VpnFirewallService.start(this)
+                render()
+            } else {
+                Toast.makeText(this, "VPN permission denied — firewall not started", Toast.LENGTH_SHORT).show()
+            }
         }
 
     private data class NavTab(val root: View, val icon: ImageView, val label: TextView)
@@ -120,6 +135,9 @@ class MainActivity : AppCompatActivity(), Nav {
             ensureNotificationPermission()
         }
         if (Prefs.shieldOn && canDrawOverlays()) FloatingShieldService.start(this)
+        // Resume the firewall only if VPN consent is still granted; never prompt
+        // for it on a cold start.
+        if (Prefs.vpnOn && VpnService.prepare(this) == null) VpnFirewallService.start(this)
 
         stack.addLast(Screen.Dashboard)
         render()
@@ -189,6 +207,31 @@ class MainActivity : AppCompatActivity(), Nav {
         Prefs.shieldOn = true
         FloatingShieldService.start(this)
         render()
+    }
+
+    override fun isVpnOn(): Boolean = Prefs.vpnOn
+
+    override fun requestSetVpn(on: Boolean) {
+        if (on) {
+            // prepare() returns a consent Intent the first time, or null once the
+            // user has already approved this app as a VPN.
+            val consent = VpnService.prepare(this)
+            if (consent != null) {
+                try {
+                    vpnConsentLauncher.launch(consent)
+                } catch (_: Exception) {
+                    Toast.makeText(this, "This device has no VPN support", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Prefs.vpnOn = true
+                VpnFirewallService.start(this)
+                render()
+            }
+        } else {
+            Prefs.vpnOn = false
+            VpnFirewallService.stop(this)
+            render()
+        }
     }
 
     // ---- APK scanning ------------------------------------------------------

@@ -90,10 +90,43 @@ async function get<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * Fetch a file endpoint and save it to disk.
+ *
+ * A plain `<a href>` cannot carry the `X-API-Key` header, so an authenticated
+ * backend would reject it. We fetch with the header, turn the body into a blob,
+ * and click a synthetic link — the export then works whether or not a key is set.
+ */
+async function download(path: string, filename: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      headers: apiKey ? { "X-API-Key": apiKey } : {},
+    });
+  } catch {
+    throw new ApiError(0, `Cannot reach the backend at ${BASE}`);
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, `${path} returned ${res.status}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   baseUrl: BASE,
   health: () => get<{ status: string }>("/health"),
   stats: () => get<FleetStats>("/stats"),
   devices: (limit = 100) => get<DeviceStatus[]>(`/devices?limit=${limit}`),
   detections: (limit = 200) => get<Detection[]>(`/telemetry?limit=${limit}`),
+  // Threat-intel exports the backend already serves but nothing consumed.
+  exportDetectionsCsv: () => download("/export/detections.csv", "avengine-detections.csv"),
+  exportStix: () => download("/export/stix.json", "avengine-stix.json"),
 };
