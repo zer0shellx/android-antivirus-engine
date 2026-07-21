@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.LinkScanner
+import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.core.Ui
 import com.sentinel.antivirus.network.UrlVerdict
 import com.sentinel.antivirus.network.VirusTotalUrl
@@ -57,6 +58,8 @@ class FloatingShieldService : Service() {
         try {
             addBubble()
         } catch (e: Exception) {
+            Prefs.init(this)
+            Prefs.shieldOn = false
             stopSelf()
         }
     }
@@ -240,6 +243,13 @@ class FloatingShieldService : Service() {
         scanBtn.addView(tintedIcon(R.drawable.ic_search_sm, 16, ON_CY))
         scanBtn.addView(text("Scan link", 15, sg(600), ON_CY).also { }, LinearLayout.LayoutParams(WC, WC).apply { leftMargin = dp(8) })
         card.add(scanBtn, MP, dp(46), top = dp(12))
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                val q = input.text.toString().trim()
+                if (q.isNotEmpty()) renderResult(result, LinkScanner.scan(q))
+                true
+            } else false
+        }
 
         card.add(result, MP, WC, top = dp(4))
 
@@ -271,6 +281,14 @@ class FloatingShieldService : Service() {
 
     private fun renderResult(container: LinearLayout, res: LinkScanner.Result) = with(ui) {
         container.removeAllViews()
+
+        if (!res.valid) {
+            container.add(
+                text("Enter a valid http:// or https:// web address.", 12, roboto(500), RD),
+                MP, WC, top = dp(10)
+            )
+            return@with
+        }
 
         val verdictCard = row().apply {
             gravity = Gravity.CENTER_VERTICAL

@@ -43,6 +43,10 @@ fun Ui.appLogo(pkg: String, letter: String, bgColor: Int, sizeDp: Number, radius
 fun Ui.toggleSwitch(on: Boolean, onColor: Int = GR): FrameLayout {
     val track = FrameLayout(ctx).apply {
         background = pill(if (on) onColor else alpha(0xFF949AA8.toInt(), 0.3f))
+        isClickable = true
+        isFocusable = true
+        isSelected = on
+        contentDescription = if (on) "On" else "Off"
     }
     val knob = View(ctx).apply { background = circle(0xFFFFFFFF.toInt()) }
     track.addView(knob, FrameLayout.LayoutParams(dp(24), dp(24)).apply {

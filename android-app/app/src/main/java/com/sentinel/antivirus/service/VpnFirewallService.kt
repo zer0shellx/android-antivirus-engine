@@ -1,12 +1,27 @@
 package com.sentinel.antivirus.service
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.sentinel.antivirus.MainActivity
+import com.sentinel.antivirus.R
+import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.data.net.DnsPacket
+import com.sentinel.antivirus.data.net.DnsVpnPacket
 import com.sentinel.antivirus.data.net.NetworkFilter
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 
 /**
  * A local VPN that inspects DNS and blocks connections to known-bad hosts.
@@ -44,7 +59,13 @@ class VpnFirewallService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (running) return START_STICKY
-        val fd = establish() ?: return START_NOT_STICKY
+        startForeground(NOTIF_ID, notification())
+        val fd = establish() ?: run {
+            Prefs.init(this)
+            Prefs.vpnOn = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         tunnel = fd
         running = true
         worker = Thread { pump(fd) }.also { it.isDaemon = true; it.start() }
@@ -52,15 +73,17 @@ class VpnFirewallService : VpnService() {
     }
 
     /**
-     * Builds the tunnel interface. Routes all traffic through us and points DNS
-     * at a placeholder the loop intercepts.
+     * Route only the VPN's virtual DNS address. Ordinary TCP/UDP traffic keeps
+     * using Android's network stack, so a DNS proxy failure cannot cut off the
+     * device's connectivity.
      */
     private fun establish(): ParcelFileDescriptor? = runCatching {
         Builder()
             .setSession("AVEngine Firewall")
             .addAddress("10.111.222.1", 24)
-            .addRoute("0.0.0.0", 0)
+            .addRoute(DNS_ADDRESS, 32)
             .addDnsServer("10.111.222.2")
+            .setMtu(1500)
             .establish()
     }.getOrNull()
 
@@ -77,9 +100,16 @@ class VpnFirewallService : VpnService() {
             while (running) {
                 val n = input.read(packet)
                 if (n <= 0) continue
-                if (isBlockedDns(packet, n)) continue // drop: the query never leaves
-                // Fail open: everything not positively blocked is written back.
-                output.write(packet, 0, n)
+                val query = DnsVpnPacket.parseQuery(packet, n) ?: continue
+                val host = DnsPacket.queryName(query.dns) ?: continue
+                val dnsResponse = if (filter.shouldBlock(host)) {
+                    DnsVpnPacket.refusedResponse(query.dns)
+                } else {
+                    forward(query.dns)
+                } ?: continue
+                DnsVpnPacket.responsePacket(query, dnsResponse)?.let {
+                    output.write(it)
+                }
             }
         } catch (_: Exception) {
             // A read/write error tears the tunnel down; the OS restores normal
@@ -87,37 +117,34 @@ class VpnFirewallService : VpnService() {
         } finally {
             runCatching { input.close() }
             runCatching { output.close() }
+            // If the packet loop failed by itself, do not leave the UI claiming
+            // that a dead tunnel is still protecting the device. A user-initiated
+            // stop sets running=false in onDestroy before it reaches this block.
+            if (running) {
+                running = false
+                Prefs.init(this)
+                Prefs.vpnOn = false
+                stopSelf()
+            }
         }
     }
 
-    /** True only when the packet is a DNS query for a host the filter blocks. */
-    private fun isBlockedDns(packet: ByteArray, length: Int): Boolean {
-        // DNS rides UDP on port 53. Pull the UDP payload out of the IP packet,
-        // then read the query name. Anything that does not parse is not blocked.
-        val payload = udpDnsPayload(packet, length) ?: return false
-        val host = DnsPacket.queryName(payload) ?: return false
-        return filter.shouldBlock(host)
-    }
-
-    /**
-     * The UDP payload of a DNS packet (dest port 53), or null.
-     *
-     * Handles the common IPv4 case; anything else returns null and is allowed,
-     * keeping to the fail-open rule.
-     */
-    private fun udpDnsPayload(packet: ByteArray, length: Int): ByteArray? {
-        if (length < 28) return null
-        val version = (packet[0].toInt() and 0xF0) shr 4
-        if (version != 4) return null
-        val ihl = (packet[0].toInt() and 0x0F) * 4
-        if (ihl < 20 || length < ihl + 8) return null
-        val protocol = packet[9].toInt() and 0xFF
-        if (protocol != 17) return null // 17 = UDP
-        val destPort = ((packet[ihl + 2].toInt() and 0xFF) shl 8) or (packet[ihl + 3].toInt() and 0xFF)
-        if (destPort != 53) return null
-        val udpPayloadStart = ihl + 8
-        if (udpPayloadStart >= length) return null
-        return packet.copyOfRange(udpPayloadStart, length)
+    private fun forward(query: ByteArray): ByteArray? {
+        for (server in UPSTREAM_DNS) {
+            val response = runCatching {
+                DatagramSocket().use { socket ->
+                    if (!protect(socket)) return@use null
+                    socket.soTimeout = DNS_TIMEOUT_MS
+                    socket.send(DatagramPacket(query, query.size, InetAddress.getByName(server), 53))
+                    val buffer = ByteArray(4096)
+                    val reply = DatagramPacket(buffer, buffer.size)
+                    socket.receive(reply)
+                    buffer.copyOf(reply.length)
+                }
+            }.getOrNull()
+            if (response != null) return response
+        }
+        return null
     }
 
     override fun onDestroy() {
@@ -127,17 +154,52 @@ class VpnFirewallService : VpnService() {
         super.onDestroy()
     }
 
+    override fun onRevoke() {
+        Prefs.init(this)
+        Prefs.vpnOn = false
+        stopSelf()
+        super.onRevoke()
+    }
+
+    private fun notification(): android.app.Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Network firewall", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val pending = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_nav_shield)
+            .setColor(Color.parseColor("#A78BFA"))
+            .setContentTitle("Network firewall active")
+            .setContentText("Known malware domains are blocked on this device")
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setContentIntent(pending)
+            .build()
+    }
+
     companion object {
+        private const val CHANNEL_ID = "sentinel_firewall"
+        private const val NOTIF_ID = 1003
+        private const val DNS_ADDRESS = "10.111.222.2"
+        private const val DNS_TIMEOUT_MS = 1500
+        private val UPSTREAM_DNS = arrayOf("1.1.1.1", "8.8.8.8")
+
         /**
          * Start the firewall. The caller must have obtained VPN consent first via
          * [android.net.VpnService.prepare]; without it the OS ignores the start.
          */
-        fun start(ctx: android.content.Context) {
-            ctx.startService(Intent(ctx, VpnFirewallService::class.java))
+        fun start(ctx: Context) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, VpnFirewallService::class.java))
         }
 
         /** Tear the tunnel down; the OS restores normal networking. */
-        fun stop(ctx: android.content.Context) {
+        fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, VpnFirewallService::class.java))
         }
     }

@@ -103,16 +103,21 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     val shieldRow = row().apply {
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(CARD, 15, BORDER_FAINT, 1)
+        onTap { nav.requestSetShield(!nav.isShieldOn()) }
+        contentDescription = "Floating link scanner, ${if (shieldOn) "on" else "off"}"
     }
-    shieldRow.pad(14, 14, 14, 14)
+    shieldRow.pad(12, 13, 12, 13)
     val shieldIcon = FrameLayout(ctx).apply { background = rounded(alpha(CY, 0.14f), 11) }
     shieldIcon.addView(icon(R.drawable.ic_nav_shield, 22, CY), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     shieldRow.addView(shieldIcon, LinearLayout.LayoutParams(dp(40), dp(40)))
     val shieldMid = col()
-    shieldMid.addView(text("Floating shield scanner", 15, sg(600), TEXT))
-    shieldMid.addView(text("Scan suspicious links from anywhere", 12, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
-    shieldRow.add(shieldMid, 0, WC, weight = 1f, left = dp(14), right = dp(12))
-    val shieldToggle = toggleSwitch(shieldOn, CY).apply { onTap { nav.requestSetShield(!shieldOn) } }
+    shieldMid.addView(text("Floating link scanner", 14, sg(600), TEXT))
+    shieldMid.addView(text("Check links over other apps", 11, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
+    shieldRow.add(shieldMid, 0, WC, weight = 1f, left = dp(10), right = dp(10))
+    val shieldToggle = toggleSwitch(shieldOn, CY).apply {
+        contentDescription = "Floating link scanner, ${if (shieldOn) "on" else "off"}"
+        onTap { nav.requestSetShield(!nav.isShieldOn()) }
+    }
     shieldRow.addView(shieldToggle, LinearLayout.LayoutParams(dp(52), dp(30)))
     root.add(shieldRow, MP, WC, top = dp(10))
 
@@ -121,16 +126,21 @@ fun protectionScreen(ui: Ui, nav: Nav): View = with(ui) {
     val vpnRow = row().apply {
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(CARD, 15, BORDER_FAINT, 1)
+        onTap { nav.requestSetVpn(!nav.isVpnOn()) }
+        contentDescription = "DNS firewall, ${if (vpnOn) "on" else "off"}"
     }
-    vpnRow.pad(14, 14, 14, 14)
+    vpnRow.pad(12, 13, 12, 13)
     val vpnIcon = FrameLayout(ctx).apply { background = rounded(alpha(PU, 0.14f), 11) }
     vpnIcon.addView(icon(R.drawable.ic_nav_shield, 22, PU), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     vpnRow.addView(vpnIcon, LinearLayout.LayoutParams(dp(40), dp(40)))
     val vpnMid = col()
-    vpnMid.addView(text("Network firewall", 15, sg(600), TEXT))
-    vpnMid.addView(text("Block malware domains via an on-device VPN", 12, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
-    vpnRow.add(vpnMid, 0, WC, weight = 1f, left = dp(14), right = dp(12))
-    val vpnToggle = toggleSwitch(vpnOn, PU).apply { onTap { nav.requestSetVpn(!vpnOn) } }
+    vpnMid.addView(text("DNS firewall", 14, sg(600), TEXT))
+    vpnMid.addView(text("Block known malware domains", 11, roboto(400), MUTED), LinearLayout.LayoutParams(MP, WC).apply { topMargin = dp(2) })
+    vpnRow.add(vpnMid, 0, WC, weight = 1f, left = dp(10), right = dp(10))
+    val vpnToggle = toggleSwitch(vpnOn, PU).apply {
+        contentDescription = "DNS firewall, ${if (vpnOn) "on" else "off"}"
+        onTap { nav.requestSetVpn(!nav.isVpnOn()) }
+    }
     vpnRow.addView(vpnToggle, LinearLayout.LayoutParams(dp(52), dp(30)))
     root.add(vpnRow, MP, WC, top = dp(10))
 

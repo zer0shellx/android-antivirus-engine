@@ -76,7 +76,9 @@ class MainActivity : AppCompatActivity(), Nav {
                 VpnFirewallService.start(this)
                 render()
             } else {
+                Prefs.vpnOn = false
                 Toast.makeText(this, "VPN permission denied — firewall not started", Toast.LENGTH_SHORT).show()
+                render()
             }
         }
 
@@ -146,9 +148,15 @@ class MainActivity : AppCompatActivity(), Nav {
     override fun onResume() {
         super.onResume()
         // The overlay permission is granted on a separate settings screen.
-        if (pendingShield && canDrawOverlays()) {
+        if (pendingShield) {
             pendingShield = false
-            enableShield()
+            if (canDrawOverlays()) {
+                enableShield()
+            } else {
+                Prefs.shieldOn = false
+                Toast.makeText(this, "Display-over-apps permission denied", Toast.LENGTH_SHORT).show()
+                render()
+            }
         }
         // Re-read installed apps whenever we come back to the foreground, so a
         // permission the user revoked in system Settings (or an app they just
@@ -229,7 +237,9 @@ class MainActivity : AppCompatActivity(), Nav {
                 try {
                     vpnConsentLauncher.launch(consent)
                 } catch (_: Exception) {
+                    Prefs.vpnOn = false
                     Toast.makeText(this, "This device has no VPN support", Toast.LENGTH_SHORT).show()
+                    render()
                 }
             } else {
                 Prefs.vpnOn = true
@@ -449,7 +459,14 @@ class MainActivity : AppCompatActivity(), Nav {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:$packageName")
         )
-        startActivity(intent)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            pendingShield = false
+            Prefs.shieldOn = false
+            Toast.makeText(this, "Overlay settings are unavailable on this device", Toast.LENGTH_SHORT).show()
+            render()
+        }
     }
 
     // ---- render ----------------------------------------------------------

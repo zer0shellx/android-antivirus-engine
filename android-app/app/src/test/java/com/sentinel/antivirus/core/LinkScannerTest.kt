@@ -1,6 +1,7 @@
 package com.sentinel.antivirus.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +30,20 @@ class LinkScannerTest {
     fun `embedded credentials are flagged`() {
         val r = LinkScanner.scan("http://user@evil.example.com/")
         assertTrue(r.signals.any { it.label.contains("credentials") && it.hit })
+    }
+
+    @Test
+    fun `domain without a scheme is accepted as https`() {
+        val r = LinkScanner.scan("example.com/account")
+        assertTrue(r.valid)
+        assertFalse(r.signals.first { it.label.contains("HTTPS") }.hit)
+    }
+
+    @Test
+    fun `plain text is rejected instead of called safe`() {
+        val r = LinkScanner.scan("not a link")
+        assertFalse(r.valid)
+        assertEquals("Invalid link", r.verdict)
     }
 
     @Test
