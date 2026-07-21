@@ -34,17 +34,24 @@ services:
       DATABASE_URL: postgresql://avengine:avengine@db:5432/avengine
       # Serve on all interfaces inside the container; the port maps out below.
       AVENGINE_CORS_ORIGINS: http://localhost:5173
+      # The signing key lives on the volume below. The entrypoint generates a
+      # development key here on first boot, so a fresh clone runs with no manual
+      # setup; the key persists across restarts. To use a real key instead,
+      # point this at a path you mount in (e.g. a Docker secret).
+      AVENGINE_SIGNING_KEY: /keys/signing_key.pem
       # Set these to enable the extras; unset, the backend runs without them.
       # AVENGINE_VT_API_KEY: your-virustotal-key
       # AVENGINE_FEED_API_KEY: your-malwarebazaar-key
       # AVENGINE_ADMIN_KEY: a-long-random-secret
     volumes:
-      # Inject the signing key at run time (kept out of the image by
-      # backend/.dockerignore, as a secret should be). Read-only. Without this
-      # the /signatures bundle is served unsigned and devices reject it.
-      - ./backend/signing_key.pem:/app/signing_key.pem:ro
+      # A named volume for the signing key rather than a host-file bind mount:
+      # a bind mount whose source file is missing makes Docker create an empty
+      # DIRECTORY at the target, which the backend then can't read. The volume
+      # is always a real directory, and the entrypoint fills it on first boot.
+      - signing-key:/keys
     ports:
       - "8000:8000"
 
 volumes:
   db-data:
+  signing-key:

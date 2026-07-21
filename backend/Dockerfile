@@ -29,5 +29,11 @@ ENV AVENGINE_DB_PATH=/data/avengine.db
 
 EXPOSE 8000
 
+# Generate a development signing key on first boot when none is provided, so a
+# fresh clone runs from `docker compose up` with no manual key setup. The sed
+# strips CRLF in case the script was checked out with Windows line endings.
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
+ENTRYPOINT ["./docker-entrypoint.sh"]
+
 # uvicorn on 0.0.0.0 so the port is reachable from outside the container.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
