@@ -1,6 +1,8 @@
-![Android Antivirus Engine banner](docs/assets/readme-banner.png)
+![Android Antivirus Engine banner](docs/assets/readme-banner-animated.gif)
 
 # Android Antivirus Engine
+
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=22&pause=1200&color=3DDC84&width=720&lines=Real-time+threat+detection+%26+response;13%2C329+signatures+%C2%B7+on-device+ML+%C2%B7+cloud+reputation;DNS+firewall+%C2%B7+memory+scanning+%C2%B7+quarantine)](https://git.io/typing-svg)
 
 A working Android antivirus. It reads your real installed apps and picked files, and layers
 several detection engines over them: **13,329 real malware signatures**, a heuristic rule
