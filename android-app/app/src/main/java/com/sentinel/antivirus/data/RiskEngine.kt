@@ -79,9 +79,18 @@ object RiskEngine {
         else -> GR
     }
 
+    /**
+     * Device health, 0..100, driven by the riskiest apps rather than an average
+     * over everything. Averaging let dozens of benign system apps dilute a few
+     * dangerous ones, so the score sat near the same value whatever the user
+     * installed. Now each high-risk app costs 16 and each "needs review" app 5,
+     * so installing a risky APK visibly pulls health down.
+     */
     fun healthScore(list: List<AppInfo>): Int {
-        val avg = Math.round(list.sumOf { it.score }.toDouble() / list.size).toInt()
-        return maxOf(0, 100 - avg - highRisk(list).size * 4)
+        if (list.isEmpty()) return 100
+        val high = list.count { it.score >= threshold }
+        val review = list.count { it.score in 30 until threshold }
+        return (100 - high * 16 - review * 5).coerceIn(0, 100)
     }
 
     /** Permission -> app count, ordered by count desc (ties keep PERM_ORDER). */

@@ -59,12 +59,18 @@ object SampleData {
     val WEIGHTS = listOf(
         Weight("Accessibility service abuse", 25) { it.perms.contains("Accessibility") },
         Weight("Screen overlay abuse", 15) { it.perms.contains("Overlay") },
-        Weight("Package installer abuse", 15) { it.perms.contains("Package Install") },
+        Weight("Package installer abuse", 18) { it.perms.contains("Package Install") },
         Weight("Notification listener abuse", 10) { it.perms.contains("Notification Listener") },
         Weight("Excessive dangerous permissions", 12) {
             it.perms.count { p -> DANGEROUS.contains(p) } >= 4
         },
         Weight("Unknown / sideloaded installer", 12) { it.installer == "Unknown source" },
+        // Untrusted provenance *and* a system-level capability (overlay, silent
+        // install, accessibility, notification access) is the overlay-/dropper-
+        // trojan profile — the combination is far riskier than either alone.
+        Weight("Sideloaded app with high-privilege capability", 25) {
+            it.installer == "Unknown source" && it.perms.any { p -> SPECIAL.contains(p) }
+        },
         Weight("Suspicious exported components", 8) { it.services.any { s -> s.exported } },
         Weight("Signature database match", 30) { it.sig != null }
     )

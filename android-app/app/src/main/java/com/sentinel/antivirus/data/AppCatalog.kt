@@ -48,6 +48,28 @@ object AppCatalog {
     private val PERM_MAP = PermissionVocabulary.PERM_MAP
 
     /**
+     * Appop capabilities whose risk lies in being *declared*, not in a runtime
+     * grant. Overlay and Package-Install are toggled from a Settings screen, not
+     * the normal runtime prompt, so their GRANTED bit is usually 0 even though
+     * the app ships the ability and can activate it at will. A scanner has to
+     * surface that capability; runtime permissions (Camera, Location, ...) stay
+     * grant-gated so a revoke in Settings still clears them.
+     */
+    private val DECLARED_CAPABILITIES = setOf("Overlay", "Package Install")
+
+    /** Installer package -> store label. Anything else is untrusted provenance. */
+    private val KNOWN_STORES = mapOf(
+        "com.android.vending" to "Play Store",
+        "com.huawei.appmarket" to "AppGallery",
+        "com.amazon.venezia" to "Amazon Appstore",
+        "com.sec.android.app.samsungapps" to "Galaxy Store",
+        "com.xiaomi.market" to "Mi Store",
+        "com.xiaomi.mipicks" to "Mi Store",
+        "com.heytap.market" to "App Market",
+        "com.oppo.market" to "App Market"
+    )
+
+    /**
      * Android permission constants mapped to the friendly names rules and the UI
      * are written against.
      *
@@ -147,18 +169,19 @@ object AppCatalog {
         val system = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
         val perms = buildList {
-            // Count only permissions the user has actually GRANTED, not merely
-            // ones the app declares. requestedPermissions is the manifest wish
-            // list; requestedPermissionsFlags carries the live grant state, so a
-            // permission revoked in system Settings clears its GRANTED bit and
-            // drops out here on the next reload.
+            // Runtime permissions count only when actually GRANTED — the manifest
+            // is a wish list, requestedPermissionsFlags carries the live grant, so
+            // a permission revoked in Settings drops out on the next reload.
+            // Appop capabilities ([DECLARED_CAPABILITIES]) count when declared,
+            // since their risk is shipping the ability, not the runtime toggle.
             val requested = pkg.requestedPermissions
             val flags = pkg.requestedPermissionsFlags
             if (requested != null) {
                 for (i in requested.indices) {
+                    val friendly = PERM_MAP[requested[i]] ?: continue
                     val granted = flags != null && i < flags.size &&
                         (flags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
-                    if (granted) PERM_MAP[requested[i]]?.let(::add)
+                    if (granted || friendly in DECLARED_CAPABILITIES) add(friendly)
                 }
             }
             pkg.services?.forEach { svc ->
@@ -240,14 +263,11 @@ object AppCatalog {
         } catch (_: Exception) {
             null
         }
-        return when {
-            installer == "com.android.vending" -> "Play Store"
-            installer == "com.huawei.appmarket" -> "AppGallery"
-            installer == "com.amazon.venezia" -> "Amazon Appstore"
-            installer == "com.sec.android.app.samsungapps" -> "Galaxy Store"
-            installer != null -> installer
-            system -> "System"
-            else -> "Unknown source"
-        }
+        // A recognised app store is trusted provenance. Everything else — the
+        // system package installer (tap-to-install an APK), adb, another app, or
+        // no recorded installer — is a sideload, so it must read as "Unknown
+        // source" rather than parading its installer package name as if legit.
+        KNOWN_STORES[installer]?.let { return it }
+        return if (system) "System" else "Unknown source"
     }
 }
