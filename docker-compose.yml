@@ -36,6 +36,7 @@ services:
       AVENGINE_CORS_ORIGINS: http://localhost:5173
       # Set these to enable the extras; unset, the backend runs without them.
       # AVENGINE_VT_API_KEY: your-virustotal-key
+      AVENGINE_SAFE_BROWSING_API_KEY: ${AVENGINE_SAFE_BROWSING_API_KEY:-}
       # AVENGINE_FEED_API_KEY: your-malwarebazaar-key
       # AVENGINE_ADMIN_KEY: a-long-random-secret
     volumes:

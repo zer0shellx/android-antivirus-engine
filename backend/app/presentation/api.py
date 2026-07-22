@@ -21,6 +21,7 @@ from app.infrastructure.auth import TenantAuth
 from app.infrastructure.exports import detections_to_csv, detections_to_stix
 from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_fetcher
 from app.infrastructure.reputation import ReputationService
+from app.infrastructure.safe_browsing import SafeBrowsingService
 from app.infrastructure.signing import BundleSigner
 from app.infrastructure.sqlite_repositories import SQLiteStore
 from app.infrastructure.store_factory import create_store
@@ -77,6 +78,7 @@ log = logging.getLogger(__name__)
 def create_app(
     reputation_service: ReputationService | None = None,
     feed_ingestor: FeedIngestor | None = None,
+    safe_browsing_service: SafeBrowsingService | None = None,
 ) -> FastAPI:
     # SQLite by default; Postgres when DATABASE_URL is set. The API is written
     # against the repository protocol, so it is identical either way.
@@ -88,6 +90,9 @@ def create_app(
     # is built from the key in the environment; absent a key it answers
     # "not-configured" and the device falls back to local heuristics.
     reputation = reputation_service or ReputationService(os.getenv("AVENGINE_VT_API_KEY", ""))
+    url_reputation = safe_browsing_service or SafeBrowsingService(
+        os.getenv("AVENGINE_SAFE_BROWSING_API_KEY", "")
+    )
     # Feed ingestion: on only when a feed key is configured. Injectable so the
     # admin endpoint and the scheduler can be tested with a scripted feed.
     ingestor = feed_ingestor or _build_ingestor(store)
@@ -264,6 +269,19 @@ def create_app(
         bad_domains = [d for d in domains if d and reputation.lookup_domain(d).malicious >= INDICATOR_CONSENSUS]
         bad_ips = [i for i in ips if i and reputation.lookup_ip(i).malicious >= INDICATOR_CONSENSUS]
         return {"checked": True, "malicious_domains": bad_domains, "malicious_ips": bad_ips}
+
+    @api.post("/reputation/url")
+    def check_url(body: dict) -> dict:
+        """Check one exact URL with Google Safe Browsing.
+
+        The API key remains server-side. An unavailable or unconfigured lookup
+        returns ``checked: false`` so the Android client can show an honest
+        unknown state and keep its local heuristic result.
+        """
+        try:
+            return url_reputation.lookup(str(body.get("url") or "")).as_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @api.get("/heuristics")
     def get_heuristics() -> Response:

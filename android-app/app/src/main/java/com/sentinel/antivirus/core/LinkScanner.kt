@@ -66,6 +66,6 @@ object LinkScanner {
             else -> "Looks safe" to GR
         }
         val hits = signals.count { it.hit }
-        return Result(url, score, verdict, color, "$hits/${signals.size} risk signals", signals)
+        return Result(candidate, score, verdict, color, "$hits/${signals.size} risk signals", signals)
     }
 }

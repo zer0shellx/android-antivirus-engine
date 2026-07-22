@@ -36,6 +36,7 @@ class LinkScannerTest {
     fun `domain without a scheme is accepted as https`() {
         val r = LinkScanner.scan("example.com/account")
         assertTrue(r.valid)
+        assertEquals("https://example.com/account", r.url)
         assertFalse(r.signals.first { it.label.contains("HTTPS") }.hit)
     }
 

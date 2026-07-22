@@ -10,7 +10,9 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
@@ -31,8 +33,9 @@ import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.LinkScanner
 import com.sentinel.antivirus.core.Prefs
 import com.sentinel.antivirus.core.Ui
+import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.UrlReputation
 import com.sentinel.antivirus.network.UrlVerdict
-import com.sentinel.antivirus.network.VirusTotalUrl
 import kotlin.math.abs
 
 /**
@@ -47,6 +50,8 @@ class FloatingShieldService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var linkScanGeneration = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,6 +81,8 @@ class FloatingShieldService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        linkScanGeneration++
+        mainHandler.removeCallbacksAndMessages(null)
         panel?.let { runCatching { wm.removeView(it) } }
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
@@ -208,36 +215,7 @@ class FloatingShieldService : Service() {
             background = rounded(CY, 13)
             setOnClickListener {
                 val q = input.text.toString().trim()
-                if (q.isEmpty()) return@setOnClickListener
-                // Instant offline heuristic first, so the user always gets an
-                // answer even with no network.
-                val offline = LinkScanner.scan(q)
-                renderResult(result, offline)
-                // Then actually send it to VirusTotal (blocking network — off the
-                // main thread) and append the live verdict when it returns.
-                val vt = text("Checking VirusTotal…", 12, roboto(500), CY).apply {
-                    background = rounded(alpha(CY, 0.1f), 10)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
-                result.add(vt, MP, WC, top = dp(12))
-                Thread {
-                    val verdict = VirusTotalUrl.scan(q)
-                    vt.post {
-                        when (verdict) {
-                            // Got engine results — fuse them with the offline score.
-                            is UrlVerdict.Report -> renderCombined(result, offline, verdict)
-                            is UrlVerdict.NotFound -> {
-                                vt.setTextColor(MUTED)
-                                vt.text = "VirusTotal · not seen before — showing offline result"
-                            }
-                            // Network/API problem: keep the offline result, note why.
-                            is UrlVerdict.Error -> {
-                                vt.setTextColor(AM)
-                                vt.text = "VirusTotal · ${verdict.message}"
-                            }
-                        }
-                    }
-                }.start()
+                if (q.isNotEmpty()) scanLink(q, result)
             }
         }
         scanBtn.addView(tintedIcon(R.drawable.ic_search_sm, 16, ON_CY))
@@ -246,7 +224,7 @@ class FloatingShieldService : Service() {
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 val q = input.text.toString().trim()
-                if (q.isNotEmpty()) renderResult(result, LinkScanner.scan(q))
+                if (q.isNotEmpty()) scanLink(q, result)
                 true
             } else false
         }
@@ -279,7 +257,31 @@ class FloatingShieldService : Service() {
         panel = scroll
     }
 
-    private fun renderResult(container: LinearLayout, res: LinkScanner.Result) = with(ui) {
+    private fun scanLink(rawUrl: String, container: LinearLayout) {
+        val local = LinkScanner.scan(rawUrl)
+        val generation = ++linkScanGeneration
+        if (!local.valid) {
+            renderResult(container, local)
+            return
+        }
+
+        renderResult(container, local, checkingCloud = true)
+        Thread {
+            val cloud = Backend.checkUrl(local.url)
+            mainHandler.post {
+                if (generation == linkScanGeneration && container.isAttachedToWindow) {
+                    renderResult(container, local, cloud)
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun renderResult(
+        container: LinearLayout,
+        res: LinkScanner.Result,
+        cloud: UrlReputation? = null,
+        checkingCloud: Boolean = false
+    ) = with(ui) {
         container.removeAllViews()
 
         if (!res.valid) {
@@ -290,17 +292,62 @@ class FloatingShieldService : Service() {
             return@with
         }
 
+        val knownMalicious = cloud?.checked == true && cloud.malicious
+        val displayColor = if (knownMalicious) RD else res.color
+        val displayScore = if (knownMalicious) 100 else res.score
+        val displayVerdict = if (knownMalicious) "Known malicious URL" else res.verdict
+        val displayRatio = if (knownMalicious) "Google Safe Browsing match" else res.ratioLabel
+
         val verdictCard = row().apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(CARD_ALT, 16, alpha(res.color, 0.33f), 1)
+            background = rounded(CARD_ALT, 16, alpha(displayColor, 0.33f), 1)
         }
         verdictCard.pad(16, 16, 16, 16)
-        verdictCard.addView(scoreBadge(res.score, res.color, 56, 14, 20))
+        verdictCard.addView(scoreBadge(displayScore, displayColor, 56, 14, 20))
         val vtext = col()
-        vtext.addView(text(res.verdict, 15, sg(700), res.color))
-        vtext.addView(text(res.ratioLabel, 12, roboto(400), MUTED), LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
+        vtext.addView(text(displayVerdict, 15, sg(700), displayColor))
+        vtext.addView(text(displayRatio, 12, roboto(400), MUTED), LinearLayout.LayoutParams(WC, WC).apply { topMargin = dp(2) })
         verdictCard.add(vtext, 0, WC, weight = 1f, left = dp(14))
         container.add(verdictCard, MP, WC, top = dp(12))
+
+        val cloudText: String
+        val cloudColor: Int
+        when {
+            checkingCloud -> {
+                cloudText = "Checking Google Safe Browsing…"
+                cloudColor = CY
+            }
+            knownMalicious -> {
+                val kinds = cloud?.threatTypes?.joinToString(", ")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: "unsafe content"
+                cloudText = "Listed by Google: $kinds"
+                cloudColor = RD
+            }
+            cloud?.checked == true -> {
+                cloudText = "Not listed by Google. This does not guarantee the link is safe."
+                cloudColor = GR
+            }
+            cloud != null -> {
+                cloudText = if (cloud.reason == "not-configured") {
+                    "Cloud reputation is not configured; local analysis is shown."
+                } else {
+                    "Cloud reputation is unavailable; local analysis is shown."
+                }
+                cloudColor = AM
+            }
+            else -> {
+                cloudText = ""
+                cloudColor = MUTED
+            }
+        }
+        if (cloudText.isNotEmpty()) {
+            val cloudCard = text(cloudText, 11, roboto(500), cloudColor).apply {
+                background = rounded(alpha(cloudColor, 0.10f), 10, alpha(cloudColor, 0.24f), 1)
+                setPadding(dp(11), dp(9), dp(11), dp(9))
+            }
+            container.add(cloudCard, MP, WC, top = dp(9))
+        }
 
         val hits = res.signals.filter { it.hit }
         if (hits.isEmpty()) {

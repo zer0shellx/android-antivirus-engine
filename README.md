@@ -176,6 +176,7 @@ Backend configuration (all optional; the prototype runs with none set):
 | `AVENGINE_API_KEYS` | JSON array `[{key, tenant, role}]` — multi-tenant auth (`device`/`operator`/`admin`) |
 | `AVENGINE_API_KEY` / `AVENGINE_ADMIN_KEY` | Legacy single keys (operator / admin, tenant `default`) |
 | `AVENGINE_VT_API_KEY` | VirusTotal key; enables `/reputation*` (devices fall back to local analysis without it) |
+| `AVENGINE_SAFE_BROWSING_API_KEY` | Google Safe Browsing key; enables exact URL checks in the floating link scanner |
 | `AVENGINE_FEED_API_KEY` | MalwareBazaar Auth-Key; enables threat-feed ingestion |
 | `AVENGINE_FEED_INTERVAL_HOURS` | Feed poll interval (default 6; `0` = manual via `POST /admin/ingest`) |
 | `AVENGINE_REVOKED_RULES` | Comma-separated heuristic rule ids to kill fleet-wide |

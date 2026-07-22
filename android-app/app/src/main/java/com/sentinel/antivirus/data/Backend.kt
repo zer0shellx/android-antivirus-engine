@@ -51,6 +51,14 @@ sealed interface HeuristicSyncResult {
     data object Rejected : HeuristicSyncResult
 }
 
+/** Exact-URL reputation returned by the backend's Google Safe Browsing proxy. */
+data class UrlReputation(
+    val checked: Boolean = false,
+    val malicious: Boolean = false,
+    val threatTypes: List<String> = emptyList(),
+    val reason: String = "unavailable"
+)
+
 /**
  * Minimal client for the AVEngine FastAPI backend (`backend/`), speaking its
  * exact schemas: `GET /signatures` returns {version, signatures[]} and
@@ -262,6 +270,35 @@ object Backend {
             )
         } catch (_: Exception) {
             ReputationEvidence.NONE
+        }
+    }
+
+    /**
+     * Check one exact web address without putting the provider API key in the APK.
+     * An unchecked result is unknown, never clean. Call from a background thread.
+     */
+    fun checkUrl(url: String): UrlReputation {
+        val payload = JSONObject().put("url", url)
+        return try {
+            val conn = open("POST", "${Prefs.backendUrl}/reputation/url")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.bufferedWriter().use { it.write(payload.toString()) }
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return UrlReputation(reason = "rejected")
+            }
+            val text = conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+            conn.disconnect()
+            val result = JSONObject(text)
+            UrlReputation(
+                checked = result.optBoolean("checked", false),
+                malicious = result.optBoolean("malicious", false),
+                threatTypes = stringList(result.optJSONArray("threat_types")),
+                reason = result.optString("reason", "")
+            )
+        } catch (_: Exception) {
+            UrlReputation(reason = "unavailable")
         }
     }
 
