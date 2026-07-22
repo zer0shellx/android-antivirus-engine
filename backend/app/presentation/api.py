@@ -373,9 +373,13 @@ def _load_signer() -> BundleSigner | None:
     serves unsigned bytes — but the device rejects unsigned bundles, so sync
     will fail until `python signatures/keygen.py` has been run.
     """
-    if not SIGNING_KEY.exists():
+    # A short-syntax Docker bind mount creates a directory when its source file
+    # is missing. Treat any non-file path as an absent key instead of crashing
+    # while trying to read directory bytes. Production Compose additionally
+    # disables that auto-creation so the configuration error is reported early.
+    if not SIGNING_KEY.is_file():
         log.warning(
-            "no signing key at %s - /signatures will be served unsigned and "
+            "no signing key file at %s - /signatures will be served unsigned and "
             "devices will reject it; run: python signatures/keygen.py",
             SIGNING_KEY,
         )

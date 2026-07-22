@@ -143,6 +143,17 @@ class HeuristicEndpointTests(unittest.TestCase):
 
         self.assertEqual(503, response.status_code)
 
+    def test_directory_at_signing_key_path_does_not_crash_startup(self) -> None:
+        """A missing Docker bind source used to become a directory here."""
+        key_path = Path(self.env["AVENGINE_SIGNING_KEY"])
+        key_path.unlink()
+        key_path.mkdir()
+
+        client = self._client()
+
+        self.assertEqual(200, client.get("/health").status_code)
+        self.assertIsNone(client.get("/heuristics").headers.get("X-Signature"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,7 +42,14 @@ services:
       # Inject the signing key at run time (kept out of the image by
       # backend/.dockerignore, as a secret should be). Read-only. Without this
       # the /signatures bundle is served unsigned and devices reject it.
-      - ./backend/signing_key.pem:/app/signing_key.pem:ro
+      # Do not let Compose create a directory when the host file is missing:
+      # pathlib would then fail with IsADirectoryError during backend startup.
+      - type: bind
+        source: ./backend/signing_key.pem
+        target: /app/signing_key.pem
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "8000:8000"
 
