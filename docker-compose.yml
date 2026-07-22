@@ -37,6 +37,8 @@ services:
       # Set these to enable the extras; unset, the backend runs without them.
       # AVENGINE_VT_API_KEY: your-virustotal-key
       AVENGINE_SAFE_BROWSING_API_KEY: ${AVENGINE_SAFE_BROWSING_API_KEY:-}
+      AVENGINE_THREATFOX_API_KEY: ${AVENGINE_THREATFOX_API_KEY:-}
+      AVENGINE_INDICATORS_PATH: /data/network_blocklist.json
       # AVENGINE_FEED_API_KEY: your-malwarebazaar-key
       # AVENGINE_ADMIN_KEY: a-long-random-secret
     volumes:
@@ -51,8 +53,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Last known-good ThreatFox snapshot survives container replacement.
+      - backend-data:/data
     ports:
       - "8000:8000"
 
 volumes:
   db-data:
+  backend-data:

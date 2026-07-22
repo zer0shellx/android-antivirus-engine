@@ -51,6 +51,12 @@ sealed interface HeuristicSyncResult {
     data object Rejected : HeuristicSyncResult
 }
 
+sealed interface NetworkBlocklistSyncResult {
+    data class Success(val body: String) : NetworkBlocklistSyncResult
+    data object Unreachable : NetworkBlocklistSyncResult
+    data object Rejected : NetworkBlocklistSyncResult
+}
+
 /** Exact-URL reputation returned by the backend's Google Safe Browsing proxy. */
 data class UrlReputation(
     val checked: Boolean = false,
@@ -147,6 +153,28 @@ object Backend {
             return HeuristicSyncResult.Rejected
         }
         return HeuristicSyncResult.Success(body.toString(Charsets.UTF_8))
+    }
+
+    /** Fetch and authenticate the DNS firewall's domain/IP intelligence bundle. */
+    fun fetchNetworkBlocklist(ctx: Context): NetworkBlocklistSyncResult {
+        val (body, signatureB64) = try {
+            val conn = open("GET", "${Prefs.backendUrl}/network/blocklist")
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return NetworkBlocklistSyncResult.Unreachable
+            }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val header = conn.getHeaderField(SIGNATURE_HEADER)
+            conn.disconnect()
+            bytes to header
+        } catch (_: Exception) {
+            return NetworkBlocklistSyncResult.Unreachable
+        }
+
+        if (!BundleVerifier.verify(ctx, body, signatureB64)) {
+            return NetworkBlocklistSyncResult.Rejected
+        }
+        return NetworkBlocklistSyncResult.Success(body.toString(Charsets.UTF_8))
     }
 
     /** Handles both shapes: {version, signatures[]} and {version, mode, added[], removed[]}. */

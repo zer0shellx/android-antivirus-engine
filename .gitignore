@@ -8,6 +8,8 @@ signatures/full.zip
 # would let anyone forge signature bundles for every deployed device. The
 # public half (android-app/.../assets/signing_key.pub) is meant to be committed.
 backend/signing_key.pem
+# Runtime ThreatFox snapshot; deployment persists it on a volume.
+backend/network_blocklist.json
 
 # React dashboard (D6) build output and dependencies.
 dashboard/node_modules/

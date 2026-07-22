@@ -20,6 +20,7 @@ from app.domain.models import Detection
 from app.infrastructure.auth import TenantAuth
 from app.infrastructure.exports import detections_to_csv, detections_to_stix
 from app.infrastructure.feeds import FeedIngestor, IngestReport, malware_bazaar_fetcher
+from app.infrastructure.indicators import IndicatorFeed, RefreshReport, threatfox_fetcher
 from app.infrastructure.reputation import ReputationService
 from app.infrastructure.safe_browsing import SafeBrowsingService
 from app.infrastructure.signing import BundleSigner
@@ -56,6 +57,16 @@ REVOKED_RULES = [r.strip() for r in os.getenv("AVENGINE_REVOKED_RULES", "").spli
 # outbound crawling -- so a bare deployment behaves exactly as before.
 FEED_API_KEY = os.getenv("AVENGINE_FEED_API_KEY", "")
 FEED_INTERVAL_HOURS = float(os.getenv("AVENGINE_FEED_INTERVAL_HOURS", "6"))
+
+# Network indicators for the DNS firewall. The last successful ThreatFox
+# snapshot is persisted and served as a signed bundle even while the provider
+# is unavailable. Without a key the channel remains available at version zero.
+THREATFOX_API_KEY = os.getenv("AVENGINE_THREATFOX_API_KEY", "")
+INDICATOR_INTERVAL_HOURS = float(os.getenv("AVENGINE_INDICATOR_INTERVAL_HOURS", "6"))
+INDICATOR_DAYS = int(os.getenv("AVENGINE_INDICATOR_DAYS", "1"))
+INDICATOR_PATH = Path(
+    os.getenv("AVENGINE_INDICATORS_PATH", BASE_DIR / "network_blocklist.json")
+)
 # The manual-trigger endpoint is gated by this. Without it, /admin/ingest is
 # closed entirely -- an open "add to the malware database" endpoint would be a
 # gift to anyone who wanted to poison it.
@@ -79,6 +90,7 @@ def create_app(
     reputation_service: ReputationService | None = None,
     feed_ingestor: FeedIngestor | None = None,
     safe_browsing_service: SafeBrowsingService | None = None,
+    indicator_feed: IndicatorFeed | None = None,
 ) -> FastAPI:
     # SQLite by default; Postgres when DATABASE_URL is set. The API is written
     # against the repository protocol, so it is identical either way.
@@ -96,6 +108,7 @@ def create_app(
     # Feed ingestion: on only when a feed key is configured. Injectable so the
     # admin endpoint and the scheduler can be tested with a scripted feed.
     ingestor = feed_ingestor or _build_ingestor(store)
+    indicators = indicator_feed or _build_indicator_feed()
     # Multi-tenant access control. With no keys configured the backend is open,
     # exactly as before; the moment any key exists, roles are enforced.
     auth = TenantAuth.from_env()
@@ -151,6 +164,7 @@ def create_app(
     def on_startup() -> None:
         store.initialize()
         _start_feed_scheduler(ingestor)
+        _start_indicator_scheduler(indicators if THREATFOX_API_KEY else None)
 
     @api.post("/admin/ingest")
     def admin_ingest(_: None = Depends(require("admin"))) -> dict:
@@ -175,6 +189,12 @@ def create_app(
             "error": report.error,
         }
 
+    @api.post("/admin/network/blocklist/refresh")
+    def admin_refresh_blocklist(_: None = Depends(require("admin"))) -> dict:
+        """Refresh the ThreatFox snapshot now without discarding the last good list on failure."""
+        report: RefreshReport = indicators.refresh()
+        return asdict(report)
+
     @api.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -198,6 +218,11 @@ def create_app(
             headers["X-Signature"] = signer.sign_b64(body)
             headers["X-Signature-Key-Id"] = signer.key_id
         return Response(content=body, media_type="application/json", headers=headers)
+
+    @api.get("/network/blocklist")
+    def get_network_blocklist() -> Response:
+        """Signed domain/IP intelligence consumed by the Android DNS firewall."""
+        return _signed(indicators.snapshot())
 
     @api.get("/reputation")
     def get_reputation(sha256: str) -> dict:
@@ -410,6 +435,39 @@ def _build_ingestor(store: SQLiteStore) -> FeedIngestor | None:
     if not FEED_API_KEY:
         return None
     return FeedIngestor(store, malware_bazaar_fetcher(FEED_API_KEY))
+
+
+def _build_indicator_feed() -> IndicatorFeed:
+    return IndicatorFeed(
+        INDICATOR_PATH,
+        threatfox_fetcher(days=INDICATOR_DAYS, api_key=THREATFOX_API_KEY),
+    )
+
+
+def _start_indicator_scheduler(feed: IndicatorFeed | None) -> None:
+    """Refresh network indicators in the background while preserving the last good snapshot."""
+    if feed is None or INDICATOR_INTERVAL_HOURS <= 0:
+        return
+
+    interval_seconds = INDICATOR_INTERVAL_HOURS * 3600
+
+    def loop() -> None:
+        while True:
+            try:
+                report = feed.refresh()
+                if report.ok:
+                    log.info(
+                        "indicator refresh: kept %d, version now %d",
+                        report.kept,
+                        report.version,
+                    )
+                else:
+                    log.warning("indicator refresh failed: %s", report.error)
+            except Exception:
+                log.exception("indicator refresh raised")
+            time.sleep(interval_seconds)
+
+    threading.Thread(target=loop, name="indicator-refresh", daemon=True).start()
 
 
 def _start_feed_scheduler(ingestor: FeedIngestor | None) -> None:

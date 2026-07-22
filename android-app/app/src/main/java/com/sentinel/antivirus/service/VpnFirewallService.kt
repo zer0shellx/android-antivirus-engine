@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -14,9 +16,11 @@ import androidx.core.content.ContextCompat
 import com.sentinel.antivirus.MainActivity
 import com.sentinel.antivirus.R
 import com.sentinel.antivirus.core.Prefs
-import com.sentinel.antivirus.data.net.DnsPacket
+import com.sentinel.antivirus.data.net.DnsQueryPolicy
 import com.sentinel.antivirus.data.net.DnsVpnPacket
-import com.sentinel.antivirus.data.net.NetworkFilter
+import com.sentinel.antivirus.data.net.NetworkBlocklist
+import com.sentinel.antivirus.data.Backend
+import com.sentinel.antivirus.data.NetworkBlocklistSyncResult
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -52,13 +56,11 @@ class VpnFirewallService : VpnService() {
     private var running = false
     private var tunnel: ParcelFileDescriptor? = null
     private var worker: Thread? = null
-
-    /** Replaced at runtime with the cloud-flagged indicators; seeded meanwhile. */
-    @Volatile
-    var filter: NetworkFilter = NetworkFilter(blockedDomains = NetworkFilter.SEED_BLOCKLIST)
+    private var blocklistWorker: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (running) return START_STICKY
+        NetworkBlocklist.load(this)
         startForeground(NOTIF_ID, notification())
         val fd = establish() ?: run {
             Prefs.init(this)
@@ -69,6 +71,7 @@ class VpnFirewallService : VpnService() {
         tunnel = fd
         running = true
         worker = Thread { pump(fd) }.also { it.isDaemon = true; it.start() }
+        blocklistWorker = Thread { refreshBlocklist() }.also { it.isDaemon = true; it.start() }
         return START_STICKY
     }
 
@@ -101,14 +104,16 @@ class VpnFirewallService : VpnService() {
                 val n = input.read(packet)
                 if (n <= 0) continue
                 val query = DnsVpnPacket.parseQuery(packet, n) ?: continue
-                val host = DnsPacket.queryName(query.dns) ?: continue
-                val dnsResponse = if (filter.shouldBlock(host)) {
-                    DnsVpnPacket.refusedResponse(query.dns)
-                } else {
-                    forward(query.dns)
-                } ?: continue
-                DnsVpnPacket.responsePacket(query, dnsResponse)?.let {
-                    output.write(it)
+                when (val result = DnsQueryPolicy.resolve(query.dns, NetworkBlocklist.filter(), ::forward)) {
+                    is DnsQueryPolicy.Result.Respond -> {
+                        DnsVpnPacket.responsePacket(query, result.dns)?.let(output::write)
+                    }
+                    DnsQueryPolicy.Result.DisableVpn -> {
+                        // A DNS-only VPN that cannot reach an upstream resolver
+                        // makes every domain look blocked. End the tunnel so the
+                        // OS immediately returns to its normal DNS path.
+                        break
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -130,12 +135,12 @@ class VpnFirewallService : VpnService() {
     }
 
     private fun forward(query: ByteArray): ByteArray? {
-        for (server in UPSTREAM_DNS) {
+        for (server in upstreamDnsServers()) {
             val response = runCatching {
                 DatagramSocket().use { socket ->
                     if (!protect(socket)) return@use null
                     socket.soTimeout = DNS_TIMEOUT_MS
-                    socket.send(DatagramPacket(query, query.size, InetAddress.getByName(server), 53))
+                    socket.send(DatagramPacket(query, query.size, server, 53))
                     val buffer = ByteArray(4096)
                     val reply = DatagramPacket(buffer, buffer.size)
                     socket.receive(reply)
@@ -147,9 +152,40 @@ class VpnFirewallService : VpnService() {
         return null
     }
 
+    /** Prefer resolvers supplied by the active non-VPN network, then public fallbacks. */
+    private fun upstreamDnsServers(): List<InetAddress> {
+        val systemResolvers = runCatching {
+            val connectivity = getSystemService(ConnectivityManager::class.java)
+            connectivity.allNetworks.asSequence()
+                .filter { network ->
+                    val capabilities = connectivity.getNetworkCapabilities(network)
+                    capabilities != null &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }
+                .flatMap { network ->
+                    connectivity.getLinkProperties(network)?.dnsServers.orEmpty().asSequence()
+                }
+                .filterNot { it.hostAddress == DNS_ADDRESS }
+                .toList()
+        }.getOrDefault(emptyList())
+
+        return (systemResolvers + FALLBACK_DNS).distinctBy { it.hostAddress }
+    }
+
+    private fun refreshBlocklist() {
+        when (val result = Backend.fetchNetworkBlocklist(applicationContext)) {
+            is NetworkBlocklistSyncResult.Success ->
+                NetworkBlocklist.applyUpdate(applicationContext, result.body)
+            is NetworkBlocklistSyncResult.Unreachable,
+            is NetworkBlocklistSyncResult.Rejected -> Unit
+        }
+    }
+
     override fun onDestroy() {
         running = false
         worker?.interrupt()
+        blocklistWorker?.interrupt()
         runCatching { tunnel?.close() }
         super.onDestroy()
     }
@@ -188,7 +224,10 @@ class VpnFirewallService : VpnService() {
         private const val NOTIF_ID = 1003
         private const val DNS_ADDRESS = "10.111.222.2"
         private const val DNS_TIMEOUT_MS = 1500
-        private val UPSTREAM_DNS = arrayOf("1.1.1.1", "8.8.8.8")
+        private val FALLBACK_DNS = listOf(
+            InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)),
+            InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+        )
 
         /**
          * Start the firewall. The caller must have obtained VPN consent first via

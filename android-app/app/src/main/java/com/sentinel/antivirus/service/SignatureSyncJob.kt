@@ -12,7 +12,9 @@ import com.sentinel.antivirus.data.HeuristicSyncResult
 import com.sentinel.antivirus.data.DeviceScanner
 import com.sentinel.antivirus.data.SignatureDb
 import com.sentinel.antivirus.data.SyncResult
+import com.sentinel.antivirus.data.NetworkBlocklistSyncResult
 import com.sentinel.antivirus.data.deep.RuleDb
+import com.sentinel.antivirus.data.net.NetworkBlocklist
 import java.util.concurrent.TimeUnit
 
 /**
@@ -70,6 +72,14 @@ class SignatureSyncJob : android.app.job.JobService() {
                         RuleDb.applyUpdate(applicationContext, rules.body)
                     is HeuristicSyncResult.Unreachable -> retry = true
                     is HeuristicSyncResult.Rejected -> Unit
+                }
+
+                NetworkBlocklist.load(applicationContext)
+                when (val blocklist = Backend.fetchNetworkBlocklist(applicationContext)) {
+                    is NetworkBlocklistSyncResult.Success ->
+                        NetworkBlocklist.applyUpdate(applicationContext, blocklist.body)
+                    is NetworkBlocklistSyncResult.Unreachable -> retry = true
+                    is NetworkBlocklistSyncResult.Rejected -> Unit
                 }
             } catch (_: Exception) {
                 retry = true

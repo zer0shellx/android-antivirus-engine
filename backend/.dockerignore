@@ -6,6 +6,7 @@ __pycache__/
 # The local dev database is runtime state, never baked into the image.
 *.db
 avengine.db
+network_blocklist.json
 # The signing key is a secret, injected at run time, not copied into a layer.
 signing_key.pem
 .pytest_cache/

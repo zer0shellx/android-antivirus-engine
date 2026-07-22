@@ -10,21 +10,36 @@ approves it, so every connection passes through the app first.
 The firewall works at the **DNS layer**: before a phone reaches a server it asks
 DNS for that server's address, and the query carries the hostname in the clear.
 `DnsPacket` reads the queried name; `NetworkFilter` says whether it is blocked;
-a blocked query is dropped so the connection is stopped at the name, before any
-data flows.
+a blocked query receives DNS `REFUSED`, so the connection is stopped at the
+name before any application data flows.
 
 Both are pure Kotlin and unit-tested exhaustively — the block decision (exact
 and subdomain matching, look-alike rejection) and the packet parsing (every
-malformed shape returns null). The blocklist is seeded and joined at runtime
-with the cloud-flagged indicators the reputation layer already returns.
+malformed shape returns null). The blocklist always includes a tiny bundled
+seed and is joined with a signed ThreatFox snapshot from the backend. The
+backend atomically persists its last known-good snapshot; Android verifies the
+ECDSA signature, rejects rollback/oversized/malformed bundles, persists accepted
+bytes atomically, and hot-swaps the in-memory filter.
+
+The normal DNS path never waits for the cloud:
+
+1. The backend pulls recent C2 domains from ThreatFox every six hours.
+2. `GET /network/blocklist` serves the snapshot signed with the definition key.
+3. Android syncs it with the daily definition job and when the VPN starts.
+4. Every DNS request is decided by the local in-memory set.
+
+`POST /admin/network/blocklist/refresh` triggers an immediate provider refresh
+and is admin-gated whenever API roles are configured.
 
 ## Why it is safe to run
 
 **Fail open.** The filter blocks only a host it can positively name as bad;
-anything unknown, unparseable, or erroring is allowed. A firewall that
-over-blocked would break ordinary connectivity and get switched off, so the
-default is always to let traffic through. Any error in the packet loop tears the
-tunnel down, and the OS restores normal networking — the safe outcome.
+anything unknown or unparseable is forwarded. A firewall that over-blocked
+would break ordinary connectivity and get switched off, so the default is
+always to let traffic through. The proxy tries the active physical network's
+DNS servers before public fallbacks. If every upstream resolver fails, or the
+packet loop errors, it tears the tunnel down and Android restores normal
+networking instead of leaving every domain unanswered.
 
 ## What needs on-device verification
 
@@ -43,5 +58,6 @@ adb shell nslookup malware-c2.example      # should fail
 adb shell nslookup example.com             # should resolve
 ```
 
-Because it fails open, a bug in the relay shows up as "everything is allowed",
-never as "the phone lost its connection".
+To enable live updates, set `AVENGINE_THREATFOX_API_KEY` on the backend. Without
+it, the signed endpoint stays at version zero and devices retain only their seed
+list; normal browsing is unaffected.

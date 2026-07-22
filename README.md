@@ -76,8 +76,9 @@ failure this project could have.
 
 - Post-install/update detection: package events schedule a durable background job that runs
   the full engine stack on the new app.
-- **DNS-inspecting VPN firewall**: a local `VpnService` parses outbound DNS, drops queries
-  for blocklisted or cloud-flagged hosts, and passes everything else. It **fails open** —
+- **DNS-inspecting VPN firewall**: a local `VpnService` parses outbound DNS, refuses queries
+  for blocklisted hosts, and passes everything else. Its signed ThreatFox domain list is
+  persisted on the backend, synced daily and hot-reloaded on VPN start. It **fails open** —
   unknown or erroring traffic is allowed, and a tunnel error tears the VPN down rather than
   breaking networking.
 - **Runtime layer (rooted devices / privileged deployment)**: live memory scanning for
@@ -177,6 +178,9 @@ Backend configuration (all optional; the prototype runs with none set):
 | `AVENGINE_API_KEY` / `AVENGINE_ADMIN_KEY` | Legacy single keys (operator / admin, tenant `default`) |
 | `AVENGINE_VT_API_KEY` | VirusTotal key; enables `/reputation*` (devices fall back to local analysis without it) |
 | `AVENGINE_SAFE_BROWSING_API_KEY` | Google Safe Browsing key; enables exact URL checks in the floating link scanner |
+| `AVENGINE_THREATFOX_API_KEY` | Free abuse.ch Auth-Key; enables live C2-domain updates for the VPN firewall |
+| `AVENGINE_INDICATOR_INTERVAL_HOURS` / `AVENGINE_INDICATOR_DAYS` | ThreatFox refresh interval (default 6h) and recent IOC window (default 1 day, maximum 7) |
+| `AVENGINE_INDICATORS_PATH` | Persistent last-known-good network blocklist (Compose uses `/data/network_blocklist.json`) |
 | `AVENGINE_FEED_API_KEY` | MalwareBazaar Auth-Key; enables threat-feed ingestion |
 | `AVENGINE_FEED_INTERVAL_HOURS` | Feed poll interval (default 6; `0` = manual via `POST /admin/ingest`) |
 | `AVENGINE_REVOKED_RULES` | Comma-separated heuristic rule ids to kill fleet-wide |
