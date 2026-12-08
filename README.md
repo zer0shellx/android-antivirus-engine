@@ -18,7 +18,7 @@ hashing, real MalwareBazaar hashes, and an EICAR test file that detects end to e
 This project implements **Project 4: Android Antivirus Engine — Real-Time Threat Detection &
 Response Platform** from the CyShield RedOps 2026 internship brief.
 
-## Status against the brief's MVP Scope
+## Status against the brief's MVP Scope that you can work on it 
 
 The brief defines five MVP items. Measured honestly:
 
